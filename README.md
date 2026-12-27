@@ -182,8 +182,7 @@ VERSION              текущая версия (0.1r)
 
 ## Авторы
 
-- **GitHub-владелец проекта:** [rpstsup-ctrl](https://github.com/rpstsup-ctrl) — автор и
-  владелец репозитория.
+- **GitHub-владелец проекта:** [rpstsup-ctrl](https://github.com/rpstsup-ctrl) — кент младший 
 
 ## Лицензия и сторонние материалы
 
