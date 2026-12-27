@@ -1,0 +1,30 @@
+1 ICON "assets/icons/app.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "ytmui contributors"
+      VALUE "FileDescription", "ytmui - unofficial Yandex Music client"
+      VALUE "FileVersion", "0.1r"
+      VALUE "InternalName", "ytmui"
+      VALUE "LegalCopyright", "MIT License; third-party notices in THIRD_PARTY_NOTICES.md"
+      VALUE "OriginalFilename", "ytmui.exe"
+      VALUE "ProductName", "ytmui"
+      VALUE "ProductVersion", "0.1r"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04b0
+  END
+END

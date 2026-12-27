@@ -1,0 +1,45 @@
+# Build output and caches
+/.zig-cache/
+/.zig-cache-local/
+/build/
+/dist/
+/release/
+*.pdb
+*.o
+*.obj
+
+# Local runtime data
+/.volna-cache/
+/test-cache/
+mne-nravitsya.txt
+*.log
+
+# Test and design artifacts
+/screenshots/
+/RAW/
+/output/
+/scratch*
+/tests/artifacts/
+
+# Track/playlist cover art is not part of the repository; only the default
+# "Liked" cover is bundled.
+/assets/covers/*
+!/assets/covers/liked.jpg
+
+# Python/tooling
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets and signing material
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+
+# Archives
+*.zip
+*.sha256
