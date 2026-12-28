@@ -282,8 +282,15 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
         }
         if (!line.empty()) lines.push_back(r.fitText(line, fs, maxTextW, bold));
     } else if (waveByTrack_) {
+        const bool seedValid = waveByTrackSeed_ >= 0 && waveByTrackSeed_ < trackCount();
+        if (seedValid) imageSlot = waveByTrackSeed_;
+        ensureCover(imageSlot);
         lines.push_back(r.fitText("Волна по треку", fs, maxTextW, bold));
-        lines.push_back(r.fitText(track(current_).title, fs, maxTextW, bold));
+        const std::string seedTitle =
+            !waveByTrackTitle_.empty()
+                ? waveByTrackTitle_
+                : (seedValid ? track(waveByTrackSeed_).title : std::string("Моя волна"));
+        lines.push_back(r.fitText(seedTitle, fs, maxTextW, bold));
     } else {
         std::vector<std::string> tokens;
         const auto& groups = waveGroups();
@@ -333,6 +340,10 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
         r.addImage(2, thumb, imageSlot, 10.f, 1.f, alpha);
     } else if (queueContext_ == 2) {
         r.artCover(2, thumb, ART_HEART, likedPalette(), now_, 10.f, 1.f, alpha, 0.7f);
+    } else if (!queueSource && waveByTrack_ && waveByTrackSeed_ >= 0 &&
+               waveByTrackSeed_ < trackCount()) {
+        const Track& seed = track(waveByTrackSeed_);
+        r.artCover(2, thumb, seed.art, seed.pal, now_, 10.f, 1.f, alpha, 0.6f);
     } else {
         r.artCover(2, thumb, track(current_).art, track(current_).pal, now_, 10.f, 1.f, alpha, 0.6f);
     }
@@ -1712,10 +1723,10 @@ void App::drawWaveSearch(Renderer& r) {
 }
 
 void App::drawTrackMenu(Renderer& r) {
-    if (trackMenuIndex_ < 0 || trackMenuIndex_ >= trackCount()) return;
+    if (!newPlaylistOpen_ && (trackMenuIndex_ < 0 || trackMenuIndex_ >= trackCount())) return;
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
-    const Track& t = track(trackMenuIndex_);
+    const int menuPage = newPlaylistOpen_ ? 2 : trackMenuPage_;
     const float anim = easeOutCubic(trackMenuAnim_);
     const bool canRemoveFromPlaylist =
         screen_ == SCR_PLAYLIST && selectedPlaylist_ >= 0 &&
@@ -1724,9 +1735,9 @@ void App::drawTrackMenu(Renderer& r) {
     r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
     addRegion(RID_TRACK_MENU_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     const float pw = std::min(440.f, W - 40.f);
-    const float ph = trackMenuPage_ == 1 ? 600.f
-                     : trackMenuPage_ == 2 ? 320.f
-                                           : (canRemoveFromPlaylist ? 372.f : 330.f);
+    const float ph = menuPage == 1 ? 600.f
+                     : menuPage == 2 ? 320.f
+                                     : (canRemoveFromPlaylist ? 372.f : 330.f);
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (1.f - anim) * 16.f;
     r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f),
@@ -1750,7 +1761,8 @@ void App::drawTrackMenu(Renderer& r) {
         yy += 49.f;
     };
 
-    if (trackMenuPage_ == 0) {
+    if (menuPage == 0) {
+        const Track& t = track(trackMenuIndex_);
         r.addText(7, bx, py + 18.f, "ТРЕК", 10.5f, rgba(0x8e8a88));
         r.addText(7, bx, py + 36.f, r.fitText(fullTitle(t), 17.f, bw), 17.f, rgba(0xffffff));
         r.addText(7, bx, py + 62.f, r.fitText(t.artist, 12.f, bw), 12.f, rgba(0x989491));
@@ -1766,7 +1778,8 @@ void App::drawTrackMenu(Renderer& r) {
         }
         r.addText(7, bx + 12.f, y + 9.f, "Закрыть", 12.f, rgba(0x8e8a88));
         addRegion(RID_TRACK_MENU_CLOSE, Rect{bx, y, bw, 32.f}, CUR_HAND);
-    } else if (trackMenuPage_ == 1) {
+    } else if (menuPage == 1) {
+        const Track& t = track(trackMenuIndex_);
         r.addText(7, bx, py + 18.f, "Добавить в плейлист", 18.f, rgba(0xffffff));
         r.addText(7, bx, py + 46.f, r.fitText(fullTitle(t), 12.f, bw), 12.f, rgba(0x989491));
         float y = py + 78.f;
@@ -1975,7 +1988,7 @@ void App::draw(Renderer& r) {
     if (screen_ == SCR_WAVE && volumeOpen_) drawVolumePopover(r);
     if (screen_ == SCR_LIKED && likedMenuOpen_) drawLikedMenu(r);
     if (settingsAnim_ > 0.004f) drawSettings(r);
-    if (trackMenuIndex_ >= 0) drawTrackMenu(r);
+    if (trackMenuIndex_ >= 0 || newPlaylistOpen_) drawTrackMenu(r);
     if (playlistMenuPage_ >= 0) drawPlaylistMenu(r);
     if (authOverlay_) drawAuth(r);
     drawToast(r);

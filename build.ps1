@@ -78,6 +78,12 @@ if ($Package) {
             Copy-Item -LiteralPath $docPath -Destination $stage
         }
     }
+    $screenshots = Join-Path $root 'docs\screenshots'
+    if (Test-Path -LiteralPath $screenshots) {
+        $stageDocs = Join-Path $stage 'docs'
+        New-Item -ItemType Directory -Force -Path $stageDocs | Out-Null
+        Copy-Item -LiteralPath $screenshots -Destination $stageDocs -Recurse -Force
+    }
     $zip = Join-Path $releaseDir "ytmui-$version-win64.zip"
     if (Test-Path -LiteralPath $zip) {
         Remove-Item -LiteralPath $zip -Force

@@ -165,7 +165,7 @@ private:
     void drawWaveSearch(Renderer& r);
     void openTrackMenu(int index);
     void requestAddToPlaylist(int trackIndex, int playlistIndex);
-    void requestCreatePlaylistAndAdd(const std::string& title, int trackIndex);
+    void requestCreatePlaylist(const std::string& title, int trackIndex = -1);
     void requestRemoveTrackFromPlaylist(int trackIndex);
     void requestRenamePlaylist(int playlistIndex, const std::string& title);
     void requestDeletePlaylist(int playlistIndex);
@@ -206,6 +206,8 @@ private:
     void drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale);
     bool drawIcon(Renderer& r, int layer, int slot, Rect rect, Col tint, float alpha = 1.f);
     void ensureCover(int index);
+    void scheduleTrackCoverRetry(int index);
+    void schedulePlaylistCoverRetry(int index);
     bool hasWaveSource() const;
     void drawWaveSourcePill(Renderer& r, float cx, float alpha);
     void prefetchCovers();
@@ -277,10 +279,15 @@ private:
     double seekPreview_ = -1.0;
     std::vector<uint8_t> liked_;
     std::vector<uint8_t> coverTried_;
+    std::vector<uint8_t> coverAttempts_;
+    std::vector<double> coverRetryAt_;
     std::vector<Track> dynamicTracks_;
     std::vector<std::string> dynamicCoverPaths_;
     std::vector<std::string> dynamicCoverUrls_;
     std::vector<uint8_t> dynamicCoverQueued_;
+    std::vector<std::string> staticCoverUrls_;
+    std::vector<std::string> staticCoverPaths_;
+    std::vector<uint8_t> staticCoverQueued_;
     std::unordered_map<std::string, int> dynamicByYandexId_;
     bool accountLibraryLoaded_ = false;
     bool accountLibraryFetching_ = false;
@@ -295,6 +302,8 @@ private:
     std::vector<uint8_t> playlistCoverTried_;
     std::vector<uint8_t> playlistCoverQueued_;
     std::vector<uint8_t> playlistCoverLoaded_;
+    std::vector<uint8_t> playlistCoverAttempts_;
+    std::vector<double> playlistCoverRetryAt_;
     bool playlistLoading_ = false;
     int playlistLoadingIndex_ = -1;
     unsigned long long playlistLoadGen_ = 0;
@@ -313,6 +322,7 @@ private:
     double introStartedAt_ = -1.0;
     int trackMenuIndex_ = -1;
     int trackMenuPage_ = 0;
+    bool newPlaylistOpen_ = false;
     int trackMenuScroll_ = 0;
     float trackMenuAnim_ = 0.f;
     int playlistMenuIndex_ = -1;
@@ -348,6 +358,7 @@ private:
     int savedWaveIndex_ = 0;
     bool hasSavedWave_ = false;
     bool waveByTrack_ = false;
+    int waveByTrackSeed_ = -1;
     std::string waveByTrackTitle_;
     std::vector<std::string> waveSeedOverride_;
     std::unordered_map<int, std::string> waveTrackBatch_;

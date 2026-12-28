@@ -15,12 +15,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "ytmui contributors"
       VALUE "FileDescription", "ytmui - unofficial Yandex Music client"
-      VALUE "FileVersion", "0.1r"
+      VALUE "FileVersion", "0.1s"
       VALUE "InternalName", "ytmui"
       VALUE "LegalCopyright", "MIT License; third-party notices in THIRD_PARTY_NOTICES.md"
       VALUE "OriginalFilename", "ytmui.exe"
       VALUE "ProductName", "ytmui"
-      VALUE "ProductVersion", "0.1r"
+      VALUE "ProductVersion", "0.1s"
     END
   END
   BLOCK "VarFileInfo"

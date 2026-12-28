@@ -60,6 +60,19 @@ std::string livePlaylistCoverPath(const std::string& baseDir, const std::string&
            std::to_string(kind) + ".jpg";
 }
 
+bool deleteUtf8File(const std::string& path) {
+    if (path.empty()) return false;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()),
+                                      nullptr, 0);
+    if (n <= 0) return false;
+    std::wstring wide(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.data(), static_cast<int>(path.size()), wide.data(), n);
+    for (wchar_t& c : wide) {
+        if (c == L'/') c = L'\\';
+    }
+    return DeleteFileW(wide.c_str()) != 0;
+}
+
 }  // namespace
 
 namespace {
@@ -152,6 +165,11 @@ App::App() {
         if (id >= 0 && id < static_cast<int>(liked_.size())) liked_[id] = 1;
     }
     coverTried_.assign(tracks.size(), 0);
+    coverAttempts_.assign(tracks.size(), 0);
+    coverRetryAt_.assign(tracks.size(), 0.0);
+    staticCoverUrls_.assign(tracks.size(), {});
+    staticCoverPaths_.assign(tracks.size(), {});
+    staticCoverQueued_.assign(tracks.size(), 0);
     queue_ = waveQueue(prefs_);
     if (queue_.empty()) {
         for (int i = 0; i < static_cast<int>(tracks.size()); ++i) queue_.push_back(i);
@@ -265,41 +283,101 @@ void App::saveAppSettings() {
     f << "wave_hue=" << waveFixedHue_ << "\n";
 }
 
+void App::scheduleTrackCoverRetry(int index) {
+    if (index < 0 || index >= trackCount()) return;
+    if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 0;
+    if (index >= static_cast<int>(coverAttempts_.size()) ||
+        index >= static_cast<int>(coverRetryAt_.size())) {
+        if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 1;
+        return;
+    }
+    static constexpr double kRetryDelays[] = {2.0, 5.0, 10.0, 20.0};
+    constexpr int kRetryCount = static_cast<int>(sizeof(kRetryDelays) / sizeof(kRetryDelays[0]));
+    const int failed = ++coverAttempts_[index];
+    if (failed > kRetryCount) {
+        coverTried_[index] = 1;
+        coverRetryAt_[index] = 0.0;
+        return;
+    }
+    coverRetryAt_[index] = now_ + kRetryDelays[failed - 1];
+#ifdef VOLNA_CONSOLE
+    std::fprintf(stderr, "[cover] retry track=%s attempt=%d in %.0fs\n",
+                 track(index).yandexId.c_str(), failed, kRetryDelays[failed - 1]);
+#endif
+}
+
 void App::ensureCover(int index) {
     if (!renderer_ || index < 0 || index >= trackCount()) return;
     if (index < static_cast<int>(coverTried_.size()) && coverTried_[index]) return;
     if (renderer_->hasCoverImage(index)) return;
     const int staticN = static_cast<int>(allTracks().size());
-    if (index >= staticN) {
-        const size_t d = static_cast<size_t>(index - staticN);
-        if (d < dynamicCoverPaths_.size() && !dynamicCoverPaths_[d].empty()) {
-            if (renderer_->loadCoverImage(index, dynamicCoverPaths_[d]) &&
-                index < static_cast<int>(coverTried_.size())) {
-                coverTried_[index] = 1;
+    if (index < staticN) {
+        if (index >= static_cast<int>(staticCoverUrls_.size()) ||
+            index >= static_cast<int>(staticCoverPaths_.size()) ||
+            index >= static_cast<int>(staticCoverQueued_.size())) {
+            return;
+        }
+        if (!staticCoverUrls_[index].empty()) {
+            if (index < static_cast<int>(coverRetryAt_.size()) && coverRetryAt_[index] > now_) return;
+            if (!staticCoverPaths_[index].empty()) {
+                if (renderer_->loadCoverImage(index, staticCoverPaths_[index])) {
+                    if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 1;
+                    if (index < static_cast<int>(coverAttempts_.size())) coverAttempts_[index] = 0;
+                    return;
+                }
+                deleteUtf8File(staticCoverPaths_[index]);
+                staticCoverPaths_[index].clear();
+                staticCoverQueued_[index] = 0;
+#ifdef VOLNA_CONSOLE
+                std::fprintf(stderr, "[cover] unreadable track=%s, scheduling retry\n",
+                             track(index).yandexId.c_str());
+#endif
+                scheduleTrackCoverRetry(index);
+                return;
+            }
+            if (!staticCoverQueued_[index]) {
+                queueCoverDownload(index, staticCoverUrls_[index],
+                                   liveTrackCoverPath(baseDir_, track(index).yandexId), false);
+                staticCoverQueued_[index] = 1;
             }
             return;
         }
-        if (d < dynamicCoverUrls_.size() && !dynamicCoverUrls_[d].empty()) {
-            if (d < dynamicCoverQueued_.size() && !dynamicCoverQueued_[d]) {
-                std::string safe;
-                for (char c : track(index).yandexId) {
-                    const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                                    (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
-                    safe.push_back(ok ? c : '_');
-                    if (safe.size() >= 80) break;
-                }
-                queueCoverDownload(index,
-                                   dynamicCoverUrls_[d],
-                                   baseDir_ + ".volna-cache/live/cover_" + safe + ".jpg", false);
-                dynamicCoverQueued_[d] = 1;
-            }
-        } else if (index < static_cast<int>(coverTried_.size())) {
-            coverTried_[index] = 1;
-        }
+        if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 1;
+        renderer_->loadCoverImage(index, baseDir_ + "assets/covers/" + allTracks()[index].id + ".jpg");
         return;
     }
-    if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 1;
-    renderer_->loadCoverImage(index, baseDir_ + "assets/covers/" + allTracks()[index].id + ".jpg");
+    const size_t d = static_cast<size_t>(index - staticN);
+    if (d >= dynamicCoverPaths_.size()) return;
+    if (index < static_cast<int>(coverRetryAt_.size()) && coverRetryAt_[index] > now_) return;
+    if (!dynamicCoverPaths_[d].empty()) {
+        if (renderer_->loadCoverImage(index, dynamicCoverPaths_[d])) {
+            if (index < static_cast<int>(coverTried_.size())) coverTried_[index] = 1;
+            if (index < static_cast<int>(coverAttempts_.size())) coverAttempts_[index] = 0;
+            return;
+        }
+        // A broken cached image (or a transient texture failure) must not stick forever.
+        deleteUtf8File(dynamicCoverPaths_[d]);
+        dynamicCoverPaths_[d].clear();
+        if (d < dynamicCoverQueued_.size()) dynamicCoverQueued_[d] = 0;
+#ifdef VOLNA_CONSOLE
+        std::fprintf(stderr, "[cover] unreadable track=%s, scheduling retry\n",
+                     track(index).yandexId.c_str());
+#endif
+        scheduleTrackCoverRetry(index);
+        return;
+    }
+    if (d < dynamicCoverUrls_.size() && !dynamicCoverUrls_[d].empty()) {
+        if (d < dynamicCoverQueued_.size() && !dynamicCoverQueued_[d]) {
+            queueCoverDownload(index, dynamicCoverUrls_[d],
+                               liveTrackCoverPath(baseDir_, track(index).yandexId), false);
+            dynamicCoverQueued_[d] = 1;
+        }
+    } else if (index < static_cast<int>(coverTried_.size())) {
+        coverTried_[index] = 1;
+#ifdef VOLNA_CONSOLE
+        std::fprintf(stderr, "[cover] no url for track=%s\n", track(index).yandexId.c_str());
+#endif
+    }
 }
 
 void App::prefetchCovers() {
@@ -486,6 +564,19 @@ int App::ensureLiveTrack(const YandexWaveTrack& wt) {
             if (d < dynamicCoverUrls_.size() && dynamicCoverUrls_[d].empty()) {
                 dynamicCoverUrls_[d] = wt.coverUrl;
             }
+        } else if (existing < staticN && !wt.coverUrl.empty() &&
+                   existing < static_cast<int>(staticCoverUrls_.size()) &&
+                   staticCoverUrls_[existing].empty()) {
+            staticCoverUrls_[existing] = wt.coverUrl;
+            if (existing < static_cast<int>(coverTried_.size())) coverTried_[existing] = 0;
+            if (existing < static_cast<int>(coverAttempts_.size())) coverAttempts_[existing] = 0;
+            if (existing < static_cast<int>(coverRetryAt_.size())) coverRetryAt_[existing] = 0.0;
+            if (existing < static_cast<int>(staticCoverQueued_.size())) {
+                staticCoverQueued_[existing] = 0;
+            }
+            if (existing < static_cast<int>(staticCoverPaths_.size())) {
+                staticCoverPaths_[existing].clear();
+            }
         }
         return existing;
     }
@@ -510,6 +601,8 @@ int App::ensureLiveTrack(const YandexWaveTrack& wt) {
     dynamicByYandexId_[wt.id] = index;
     liked_.push_back(wt.liked ? 1 : 0);
     coverTried_.push_back(0);
+    coverAttempts_.push_back(0);
+    coverRetryAt_.push_back(0.0);
     if (wt.hue >= 0.f) hueEnergyOverrides_[index] = {wt.hue, wt.energy};
     return index;
 }
@@ -634,8 +727,9 @@ void App::applyWaveSession(const LikeOutcome& outcome) {
     waveName_ = outcome.waveName.empty() ? "Моя волна" : outcome.waveName;
     waveSeeds_ = outcome.waveSeeds.empty() ? waveSeedsFromPrefs() : outcome.waveSeeds;
 #ifdef VOLNA_CONSOLE
-    std::fprintf(stderr, "[wave] session name='%s' tracks=%zu seeds=%zu first=%d\n",
-                 waveName_.c_str(), ids.size(), waveSeeds_.size(), ids[0]);
+    std::fprintf(stderr, "[wave] session name='%s' tracks=%zu seeds=%zu first=%d id=%s\n",
+                 waveName_.c_str(), ids.size(), waveSeeds_.size(), ids[0],
+                 track(ids[0]).yandexId.c_str());
 #endif
     waveCreating_ = false;
     waveFetching_ = false;
@@ -789,6 +883,32 @@ void App::queueCoverDownload(int index, const std::string& url, const std::strin
     likeCv_.notify_one();
 }
 
+void App::schedulePlaylistCoverRetry(int index) {
+    if (index < 0 || index >= static_cast<int>(playlistCoverTried_.size())) return;
+    playlistCoverTried_[index] = 0;
+    if (index >= static_cast<int>(playlistCoverAttempts_.size()) ||
+        index >= static_cast<int>(playlistCoverRetryAt_.size())) {
+        playlistCoverTried_[index] = 1;
+        return;
+    }
+    static constexpr double kRetryDelays[] = {2.0, 5.0, 10.0, 20.0};
+    constexpr int kRetryCount = static_cast<int>(sizeof(kRetryDelays) / sizeof(kRetryDelays[0]));
+    const int failed = ++playlistCoverAttempts_[index];
+    if (failed > kRetryCount) {
+        playlistCoverTried_[index] = 1;
+        playlistCoverRetryAt_[index] = 0.0;
+        return;
+    }
+    playlistCoverRetryAt_[index] = now_ + kRetryDelays[failed - 1];
+#ifdef VOLNA_CONSOLE
+    const int kind = index < static_cast<int>(accountPlaylists_.size())
+                         ? accountPlaylists_[index].kind
+                         : 0;
+    std::fprintf(stderr, "[cover] retry playlist kind=%d attempt=%d in %.0fs\n", kind, failed,
+                 kRetryDelays[failed - 1]);
+#endif
+}
+
 void App::ensurePlaylistCover(int index) {
     if (!accountLibraryLoaded_ || index < 0 ||
         index >= static_cast<int>(accountPlaylists_.size())) {
@@ -801,16 +921,33 @@ void App::ensurePlaylistCover(int index) {
         playlistCoverTried_.resize(n, 0);
         playlistCoverQueued_.resize(n, 0);
         playlistCoverLoaded_.resize(n, 0);
+        playlistCoverAttempts_.resize(n, 0);
+        playlistCoverRetryAt_.resize(n, 0.0);
     }
     if (playlistCoverLoaded_[index]) return;
     if (playlistCoverTried_[index]) return;
+    if (index < static_cast<int>(playlistCoverRetryAt_.size()) &&
+        playlistCoverRetryAt_[index] > now_) {
+        return;
+    }
     if (!playlistCoverPaths_[index].empty()) {
         if (renderer_ &&
             renderer_->loadCoverImage(kPlaylistCoverBase + index, playlistCoverPaths_[index])) {
             playlistCoverLoaded_[index] = 1;
+            if (index < static_cast<int>(playlistCoverAttempts_.size())) {
+                playlistCoverAttempts_[index] = 0;
+            }
             return;
         }
+        deleteUtf8File(playlistCoverPaths_[index]);
         playlistCoverPaths_[index].clear();
+        playlistCoverQueued_[index] = 0;
+#ifdef VOLNA_CONSOLE
+        std::fprintf(stderr, "[cover] unreadable playlist kind=%d, scheduling retry\n",
+                     accountPlaylists_[index].kind);
+#endif
+        schedulePlaylistCoverRetry(index);
+        return;
     }
     if (!playlistCoverUrls_[index].empty() && !playlistCoverQueued_[index]) {
         const std::string path = livePlaylistCoverPath(baseDir_, accountUid_,
@@ -865,6 +1002,8 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     const std::vector<uint8_t> oldCoverLoaded = playlistCoverLoaded_;
     const std::vector<uint8_t> oldCoverTried = playlistCoverTried_;
     const std::vector<uint8_t> oldCoverQueued = playlistCoverQueued_;
+    const std::vector<uint8_t> oldCoverAttempts = playlistCoverAttempts_;
+    const std::vector<double> oldCoverRetryAt = playlistCoverRetryAt_;
     const int oldSelectedKind =
         (selectedPlaylist_ >= 0 && selectedPlaylist_ < static_cast<int>(oldPlaylists.size()))
             ? oldPlaylists[selectedPlaylist_].kind
@@ -889,6 +1028,8 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     playlistCoverLoaded_.clear();
     playlistCoverTried_.clear();
     playlistCoverQueued_.clear();
+    playlistCoverAttempts_.clear();
+    playlistCoverRetryAt_.clear();
     for (size_t i = 0; i < accountPlaylists_.size() &&
                        i < outcome.library.playlists.size();
          ++i) {
@@ -898,6 +1039,8 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
         playlistCoverLoaded_.push_back(0);
         playlistCoverTried_.push_back(0);
         playlistCoverQueued_.push_back(0);
+        playlistCoverAttempts_.push_back(0);
+        playlistCoverRetryAt_.push_back(0.0);
         for (size_t old = 0; old < oldPlaylists.size(); ++old) {
             if (oldPlaylists[old].kind != p.kind) continue;
             accountPlaylists_[i].tracks = oldPlaylists[old].tracks;
@@ -912,6 +1055,10 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
                 if (old < oldCoverLoaded.size()) playlistCoverLoaded_[i] = oldCoverLoaded[old];
                 if (old < oldCoverTried.size()) playlistCoverTried_[i] = oldCoverTried[old];
                 if (old < oldCoverQueued.size()) playlistCoverQueued_[i] = oldCoverQueued[old];
+                if (old < oldCoverAttempts.size()) {
+                    playlistCoverAttempts_[i] = oldCoverAttempts[old];
+                }
+                if (old < oldCoverRetryAt.size()) playlistCoverRetryAt_[i] = oldCoverRetryAt[old];
             }
             break;
         }
@@ -1031,6 +1178,7 @@ void App::openTrackMenu(int index) {
     trackMenuScroll_ = 0;
     trackMenuAnim_ = 0.f;
     playlistName_.clear();
+    newPlaylistOpen_ = false;
     playlistMenuPage_ = -1;
     playlistMenuIndex_ = -1;
     settingsOpen_ = false;
@@ -1094,7 +1242,7 @@ void App::requestAddToPlaylist(int trackIndex, int playlistIndex) {
     toast("Добавляю в «" + pl.title + "»…");
 }
 
-void App::requestCreatePlaylistAndAdd(const std::string& title, int trackIndex) {
+void App::requestCreatePlaylist(const std::string& title, int trackIndex) {
     if (likeToken_.empty() || accountUid_.empty()) {
         toast("Нужно войти в аккаунт Яндекс Музыки");
         return;
@@ -1109,11 +1257,11 @@ void App::requestCreatePlaylistAndAdd(const std::string& title, int trackIndex) 
         toast("Введите название плейлиста (до 60 символов)");
         return;
     }
-    if (trackIndex < 0 || trackIndex >= trackCount()) return;
+    if (trackIndex >= trackCount()) return;
     LikeJob job;
     job.waveOp = 8;
     job.index = trackIndex;
-    job.trackId = track(trackIndex).yandexId;
+    if (trackIndex >= 0) job.trackId = track(trackIndex).yandexId;
     job.playlistUid = accountUid_;
     job.playlistTitle = clean;
     {
@@ -1244,6 +1392,7 @@ void App::requestWaveByTrack(int trackIndex) {
         return;
     }
     waveByTrack_ = true;
+    waveByTrackSeed_ = trackIndex;
     waveByTrackTitle_ = track(trackIndex).title;
     prefs_ = Prefs{};
     waveSeedOverride_.clear();
@@ -1553,7 +1702,7 @@ void App::tick(double now, double dt) {
         if (open && value > 0.996f) value = 1.f;
         if (!open && value < 0.004f) value = 0.f;
     };
-    stepMenuAnim(trackMenuAnim_, trackMenuIndex_ >= 0);
+    stepMenuAnim(trackMenuAnim_, trackMenuIndex_ >= 0 || newPlaylistOpen_);
     stepMenuAnim(playlistMenuAnim_, playlistMenuPage_ >= 0);
     stepMenuAnim(searchAnim_, !waveQuery_.empty());
     const float pillTarget = hasWaveSource() ? 1.f : 0.f;
@@ -1719,25 +1868,72 @@ void App::tick(double now, double dt) {
                                 baseDir_, accountUid_, outcome.playlistKind);
                             playlistCoverTried_[pi] = 0;
                             playlistCoverLoaded_[pi] = 0;
+                            if (pi < static_cast<int>(playlistCoverAttempts_.size())) {
+                                playlistCoverAttempts_[pi] = 0;
+                            }
+                            if (pi < static_cast<int>(playlistCoverRetryAt_.size())) {
+                                playlistCoverRetryAt_[pi] = 0.0;
+                            }
                         } else {
-                            playlistCoverTried_[pi] = 1;
+                            schedulePlaylistCoverRetry(pi);
                         }
                         playlistCoverQueued_[pi] = 0;
                     }
-                } else if (outcome.index >= static_cast<int>(allTracks().size()) &&
-                           outcome.index < trackCount()) {
-                    const size_t d =
-                        static_cast<size_t>(outcome.index - static_cast<int>(allTracks().size()));
-                    if (d < dynamicCoverPaths_.size()) {
-                        if (outcome.ok) {
-                            dynamicCoverPaths_[d] =
-                                liveTrackCoverPath(baseDir_, track(outcome.index).yandexId);
-                            coverTried_[outcome.index] = 0;
-                        } else {
-                            coverTried_[outcome.index] = 1;
-                        }
-                        if (d < dynamicCoverQueued_.size()) dynamicCoverQueued_[d] = 0;
+#ifdef VOLNA_CONSOLE
+                    if (!outcome.ok) {
+                        std::fprintf(stderr, "[cover] playlist kind=%d failed: %s\n",
+                                     outcome.playlistKind, outcome.error.c_str());
                     }
+#endif
+                } else if (outcome.index >= 0 && outcome.index < trackCount()) {
+                    const int staticN = static_cast<int>(allTracks().size());
+                    if (outcome.index < staticN) {
+                        if (outcome.index < static_cast<int>(staticCoverPaths_.size())) {
+                            if (outcome.ok) {
+                                staticCoverPaths_[outcome.index] =
+                                    liveTrackCoverPath(baseDir_, track(outcome.index).yandexId);
+                                coverTried_[outcome.index] = 0;
+                                if (outcome.index < static_cast<int>(coverAttempts_.size())) {
+                                    coverAttempts_[outcome.index] = 0;
+                                }
+                                if (outcome.index < static_cast<int>(coverRetryAt_.size())) {
+                                    coverRetryAt_[outcome.index] = 0.0;
+                                }
+                            } else {
+                                scheduleTrackCoverRetry(outcome.index);
+                            }
+                            if (outcome.index < static_cast<int>(staticCoverQueued_.size())) {
+                                staticCoverQueued_[outcome.index] = 0;
+                            }
+                        }
+                    } else if (outcome.index < trackCount()) {
+                        const size_t d = static_cast<size_t>(outcome.index - staticN);
+                        if (d < dynamicCoverPaths_.size()) {
+                            if (outcome.ok) {
+                                dynamicCoverPaths_[d] =
+                                    liveTrackCoverPath(baseDir_, track(outcome.index).yandexId);
+                                coverTried_[outcome.index] = 0;
+                                if (outcome.index < static_cast<int>(coverAttempts_.size())) {
+                                    coverAttempts_[outcome.index] = 0;
+                                }
+                                if (outcome.index < static_cast<int>(coverRetryAt_.size())) {
+                                    coverRetryAt_[outcome.index] = 0.0;
+                                }
+                            } else {
+                                scheduleTrackCoverRetry(outcome.index);
+                            }
+                            if (d < dynamicCoverQueued_.size()) dynamicCoverQueued_[d] = 0;
+                        }
+                    }
+#ifdef VOLNA_CONSOLE
+                    if (outcome.ok) {
+                        std::fprintf(stderr, "[cover] ok track=%s\n",
+                                     track(outcome.index).yandexId.c_str());
+                    } else {
+                        std::fprintf(stderr, "[cover] track=%s failed: %s\n",
+                                     track(outcome.index).yandexId.c_str(), outcome.error.c_str());
+                    }
+#endif
                 }
                 continue;
             }
@@ -1753,7 +1949,9 @@ void App::tick(double now, double dt) {
                 if (outcome.createdKind > 0) requestAccountLibrary();
                 if (outcome.ok) {
                     trackMenuIndex_ = -1;
-                    toast("Плейлист создан, трек добавлен");
+                    newPlaylistOpen_ = false;
+                    toast(outcome.trackId.empty() ? "Плейлист создан"
+                                                  : "Плейлист создан, трек добавлен");
                 } else if (outcome.createdKind > 0) {
                     toast("Плейлист создан, но трек не добавился");
                 } else {
@@ -2015,6 +2213,8 @@ bool App::hasWaveSource() const {
 void App::clearWaveSource() {
     prefs_ = Prefs{};
     waveByTrack_ = false;
+    waveByTrackSeed_ = -1;
+    waveByTrackTitle_.clear();
     if (resumeSavedWave()) return;
     if (!likeToken_.empty() && likeWorker_.joinable()) {
         requestWaveSession(true, playing_);
@@ -2134,6 +2334,8 @@ void App::seekBy(double seconds) {
 
 void App::applyWavePrefs() {
     waveByTrack_ = false;
+    waveByTrackSeed_ = -1;
+    waveByTrackTitle_.clear();
     waveSeedOverride_.clear();
     if (!likeToken_.empty() && likeWorker_.joinable()) {
         requestWaveSession(true, playing_);
@@ -2159,7 +2361,11 @@ void App::applyWavePrefs() {
 void App::refreshWave() {
     if (!likeToken_.empty() && likeWorker_.joinable()) {
         if (waveByTrack_) {
-            waveSeedOverride_ = {"track:" + track(current_).yandexId};
+            if (waveByTrackSeed_ >= 0 && waveByTrackSeed_ < trackCount()) {
+                waveSeedOverride_ = {"track:" + track(waveByTrackSeed_).yandexId};
+            } else {
+                waveSeedOverride_.clear();
+            }
         }
         refreshAt_ = now_;
         titlePulseAt_ = now_;
@@ -2240,6 +2446,7 @@ void App::goScreen(Screen screen) {
     waveQuery_.clear();
     waveSearchScroll_ = 0;
     trackMenuIndex_ = -1;
+    newPlaylistOpen_ = false;
     playlistMenuPage_ = -1;
     playlistMenuIndex_ = -1;
     if (screen == SCR_WAVE) {
@@ -2508,7 +2715,26 @@ void App::invoke(int id) {
         case RID_OPEN_LIKED: goScreen(SCR_LIKED); break;
         case RID_PLAYLIST_BACK: goScreen(SCR_COLLECTION); break;
         case RID_COLLECTION_BACK: goScreen(SCR_WAVE); break;
-        case RID_NEW_PLAYLIST: toast("Создание плейлистов пока недоступно"); break;
+        case RID_NEW_PLAYLIST:
+            if (likeToken_.empty() || accountUid_.empty()) {
+                toast("Нужно войти в аккаунт Яндекс Музыки");
+            } else if (!accountLibraryLoaded_) {
+                toast("Библиотека ещё загружается — попробуйте через секунду");
+                requestAccountLibrary();
+            } else {
+                playlistName_.clear();
+                trackMenuIndex_ = -1;
+                trackMenuPage_ = 2;
+                trackMenuAnim_ = 0.f;
+                newPlaylistOpen_ = true;
+                playlistMenuPage_ = -1;
+                playlistMenuIndex_ = -1;
+                settingsOpen_ = false;
+                volumeOpen_ = false;
+                likedMenuOpen_ = false;
+                searchFocused_ = false;
+            }
+            break;
         case RID_AUTH_PASTE: pasteAuthFromClipboard(); break;
         case RID_AUTH_IMPORT: importInstalledAuth(); break;
         case RID_AUTH_OFFLINE:
@@ -2614,20 +2840,38 @@ void App::invoke(int id) {
             trackMenuPage_ = 2;
             playlistName_.clear();
             break;
-        case RID_TRACK_MENU_SUBMIT:
-            if (trackMenuIndex_ >= 0) {
+        case RID_TRACK_MENU_SUBMIT: {
+            const std::string name = playlistName_;
+            if (newPlaylistOpen_) {
+                if (name.empty()) {
+                    toast("Введите название плейлиста");
+                } else {
+                    newPlaylistOpen_ = false;
+                    trackMenuPage_ = 0;
+                    requestCreatePlaylist(name);
+                }
+            } else if (trackMenuIndex_ >= 0) {
                 const int idx = trackMenuIndex_;
-                const std::string name = playlistName_;
                 if (name.empty()) {
                     toast("Введите название плейлиста");
                 } else {
                     trackMenuIndex_ = -1;
-                    requestCreatePlaylistAndAdd(name, idx);
+                    requestCreatePlaylist(name, idx);
                 }
             }
             break;
-        case RID_TRACK_MENU_BACK: trackMenuPage_ = 0; break;
-        case RID_TRACK_MENU_CLOSE: trackMenuIndex_ = -1; break;
+        }
+        case RID_TRACK_MENU_BACK:
+            if (newPlaylistOpen_) {
+                newPlaylistOpen_ = false;
+                playlistName_.clear();
+            }
+            trackMenuPage_ = 0;
+            break;
+        case RID_TRACK_MENU_CLOSE:
+            trackMenuIndex_ = -1;
+            newPlaylistOpen_ = false;
+            break;
         case RID_TRACK_MENU_NAME: break;
         case RID_WAVE_FILTER_CLEAR: clearWaveSource(); break;
         case RID_PLAYLIST_LISTEN: listenPlaylist(); break;
@@ -2798,6 +3042,7 @@ void App::mouseUp(int x, int y) {
 }
 
 void App::mouseWheel(int delta) {
+    if (newPlaylistOpen_) return;
     if (trackMenuIndex_ >= 0 && trackMenuPage_ == 1) {
         const int maxScroll =
             std::max(0, static_cast<int>(accountPlaylists_.size()) - 8);
@@ -2872,6 +3117,26 @@ void App::keyDown(int vk) {
         }
         return;
     }
+    if (newPlaylistOpen_) {
+        if (ctrl && vk == 'V') {
+            pastePlaylistName();
+        } else if (vk == VK_BACK) {
+            popLastUtf8(playlistName_);
+        } else if (vk == VK_RETURN) {
+            if (playlistName_.empty()) {
+                toast("Введите название плейлиста");
+            } else {
+                const std::string name = playlistName_;
+                newPlaylistOpen_ = false;
+                trackMenuPage_ = 0;
+                requestCreatePlaylist(name);
+            }
+        } else if (vk == VK_ESCAPE) {
+            newPlaylistOpen_ = false;
+            trackMenuPage_ = 0;
+        }
+        return;
+    }
     if (trackMenuIndex_ >= 0) {
         if (trackMenuPage_ == 2) {
             if (ctrl && vk == 'V') {
@@ -2886,7 +3151,7 @@ void App::keyDown(int vk) {
                     const std::string name = playlistName_;
                     trackMenuPage_ = 0;
                     trackMenuIndex_ = -1;
-                    requestCreatePlaylistAndAdd(name, idx);
+                    requestCreatePlaylist(name, idx);
                 }
             } else if (vk == VK_ESCAPE) {
                 trackMenuPage_ = 1;
@@ -2967,6 +3232,12 @@ void App::charInput(wchar_t ch) {
         return;
     }
     if (trackMenuIndex_ >= 0 && trackMenuPage_ == 2) {
+        if (ch < 32 || ch == 127) return;
+        if (utf8Count(playlistName_) >= 60) return;
+        appendUtf8(playlistName_, static_cast<uint32_t>(ch));
+        return;
+    }
+    if (newPlaylistOpen_) {
         if (ch < 32 || ch == 127) return;
         if (utf8Count(playlistName_) >= 60) return;
         appendUtf8(playlistName_, static_cast<uint32_t>(ch));
