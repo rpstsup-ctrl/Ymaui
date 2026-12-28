@@ -12,8 +12,13 @@
 ## Скриншоты
 
 <p align="center">
-  <img src="docs/screenshots/my-wave.png" width="49%" alt="Моя волна">
-  <img src="docs/screenshots/wave-by-track.png" width="49%" alt="Волна по треку">
+  <img src="docs/screenshots/my-wave.png" width="80%" alt="Моя волна">
+</p>
+<p align="center">
+  <img src="docs/screenshots/wave-settings.png" width="80%" alt="Настройки волны">
+</p>
+<p align="center">
+  <img src="docs/screenshots/wave-by-track.png" width="80%" alt="Волна по треку">
 </p>
 
 ## Скачать и запустить
