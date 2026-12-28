@@ -15,14 +15,14 @@
 
 - `assets/fonts/YSText-Medium.ttf` и `assets/fonts/YSText-Bold.ttf` — шрифты
   YS Text; `assets/fonts/YSMusic-HeadlineBold.ttf` — шрифт YS Music Headline.
-- Иконки в `assets/icons/` (кроме `Ymaui_wordmark.png`, `Ymaui_wordmark_small.png`,
-  `app.png` и `app.ico`) взяты из интерфейса Яндекс Музыки.
+- Иконки в `assets/icons/` (кроме `Ymaui_wordmark.png` и
+  `Ymaui_wordmark_small.png`) взяты из интерфейса Яндекс Музыки. `app.png` и
+  `app.ico` собраны из белой иконки-звёздочки Яндекс Музыки на чёрном фоне.
 - Шрифты и иконки не покрыты MIT. Права на них принадлежат их правообладателям;
   лицензия MIT не даёт прав на их распространение. Перед распространением этих
   файлов замените их или получите разрешение правообладателя.
-- Файлы `assets/icons/Ymaui_wordmark.png`, `assets/icons/Ymaui_wordmark_small.png`,
-  `assets/icons/app.png` и `assets/icons/app.ico` — собственная маркировка проекта
-  Ymaui (жёлтый знак на тёмном фоне). Она не относится к материалам Яндекса.
+- Файлы `assets/icons/Ymaui_wordmark.png` и
+  `assets/icons/Ymaui_wordmark_small.png` — собственная маркировка проекта Ymaui.
 - Название «Яндекс Музыка», логотип и товарные знаки принадлежат их
   правообладателям. Проект не связан с Яндексом и не является официальным
   клиентом.
