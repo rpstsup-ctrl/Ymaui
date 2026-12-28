@@ -145,7 +145,7 @@ void App::drawSidebarContent(Renderer& r, int layer) {
     if (r.hasCoverImage(ICON_BRAND)) {
         r.addImage(layer, Rect{4.f, 22.f, 171.f, 48.f}, ICON_BRAND, 0.f, 1.f, 1.f);
     } else {
-        r.addText(layer, 22.f, 26.f, "ytmui", 28.f, rgba(0xffe500), 0, 1.f, true);
+        r.addText(layer, 22.f, 26.f, "Ymaui", 28.f, rgba(0xffe500), 0, 1.f, true);
     }
 
     // Sidebar track search sits above the navigation sections.
@@ -922,22 +922,18 @@ void App::drawLiked(Renderer& r) {
     const auto ids = visibleLikedIds();
     if (ids.empty()) {
         const float ey = rowsTop + 36.f;
-        drawMultiline(r, 1, x + contentW * 0.5f, ey + 48.f,
-                      {"  .----.  ", " /      \\ ", "|  .--.  |", "| (    ) |", " \\ '--' / ",
-                       "  '----'  ", "     ||   ", "     ||   "},
-                      14.f, 11.8f, rgba(0xa7a2a0), 0.9f);
-        drawCentered(r, 1, x + contentW * 0.5f, ey + 140.f, "Ничего не нашлось", 20.f,
+        drawCentered(r, 1, x + contentW * 0.5f, ey + 36.f, "Ничего не нашлось", 20.f,
                      rgba(0xf4f0eb));
-        drawCentered(r, 1, x + contentW * 0.5f, ey + 168.f,
+        drawCentered(r, 1, x + contentW * 0.5f, ey + 64.f,
                      "Измените запрос или сбросьте фильтр", 12.5f, rgba(0x8d8a88));
         const float bw = 206.f;
-        const Rect reset{x + contentW * 0.5f - bw * 0.5f, ey + 190.f, bw, 42.f};
+        const Rect reset{x + contentW * 0.5f - bw * 0.5f, ey + 86.f, bw, 42.f};
         r.addShape(1, reset, 21.f, mixHover(rgba(0x242427), rgba(0x343438), RID_RESET_LIKED),
                    mixHover(rgba(0x1c1c1f), rgba(0x2a2a2e), RID_RESET_LIKED), 1.f,
                    rgba(0xffffff, 0.12f));
         drawCentered(r, 1, reset.cx(), reset.cy(), "Сбросить фильтры", 13.f, rgba(0xf1edf0));
         addRegion(RID_RESET_LIKED, reset, CUR_HAND);
-        maxScroll_ = std::max(0.f, ey + scrollY() + 190.f + 42.f + 50.f -
+        maxScroll_ = std::max(0.f, ey + scrollY() + 86.f + 42.f + 50.f -
                                        static_cast<float>(height_) + 106.f);
     } else {
         const float rowH = 58.f;
@@ -1660,7 +1656,7 @@ void App::drawIntro(Renderer& r) {
                        ICON_BRAND_LARGE, 0.f, 1.f, wordAlpha);
         } else {
             const float fs = std::min(W * 0.105f, 150.f);
-            r.addText(9, W * 0.5f, H * 0.5f - 0.53f * fs + 10.f * (1.f - wordEase), "ytmui", fs,
+            r.addText(9, W * 0.5f, H * 0.5f - 0.53f * fs + 10.f * (1.f - wordEase), "Ymaui", fs,
                       rgba(0xffe500), 1, wordAlpha, true);
         }
     }

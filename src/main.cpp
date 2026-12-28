@@ -124,6 +124,14 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     rt->app.mediaKey(VK_MEDIA_PLAY_PAUSE);
                     return TRUE;
                 }
+                if (cmd == APPCOMMAND_MEDIA_PLAY) {
+                    rt->app.setPlaying(true);
+                    return TRUE;
+                }
+                if (cmd == APPCOMMAND_MEDIA_PAUSE) {
+                    rt->app.setPlaying(false);
+                    return TRUE;
+                }
                 if (cmd == APPCOMMAND_MEDIA_STOP) {
                     rt->app.mediaKey(VK_MEDIA_STOP);
                     return TRUE;
@@ -160,7 +168,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 void ensureConsoleForOutput() {
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     // stdout/stderr are already attached in the console build.
 #else
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
@@ -207,7 +215,7 @@ int runApp(HINSTANCE instance) {
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-    wc.lpszClassName = L"ASCIIWaveWindow";
+    wc.lpszClassName = L"YmauiWindow";
     const HICON appIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wc.hIcon = appIcon ? appIcon : LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIconSm = appIcon ? appIcon : wc.hIcon;
@@ -217,7 +225,7 @@ int runApp(HINSTANCE instance) {
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
     const int ww = wr.right - wr.left;
     const int wh = wr.bottom - wr.top;
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"ytmui",
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Ymaui",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 24, 24, ww, wh, nullptr, nullptr,
                                 instance, nullptr);
     if (!hwnd) {
@@ -241,9 +249,9 @@ int runApp(HINSTANCE instance) {
     const std::string baseDir = toUtf8(exeDirectory());
     if (!rt.renderer.init(hwnd, cr.right - cr.left, cr.bottom - cr.top, baseDir)) {
         ensureConsoleForOutput();
-        std::fprintf(stderr, "volna: init failed: %s\n", rt.renderer.error().c_str());
+        std::fprintf(stderr, "Ymaui: init failed: %s\n", rt.renderer.error().c_str());
         std::string msg = "Не удалось запустить Direct3D 11.\n\n" + rt.renderer.error();
-    MessageBoxA(hwnd, msg.c_str(), "ytmui — ошибка", MB_ICONERROR | MB_OK);
+    MessageBoxA(hwnd, msg.c_str(), "Ymaui — ошибка", MB_ICONERROR | MB_OK);
         DestroyWindow(hwnd);
         if (argv) LocalFree(argv);
         return 2;
@@ -323,7 +331,7 @@ int runApp(HINSTANCE instance) {
         }
         rt.app.tick(t, dt);
         rt.app.draw(rt.renderer);
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         {
             static int frameCount = 0;
             static auto fpsStart = now;
@@ -348,7 +356,7 @@ int runApp(HINSTANCE instance) {
 
 }  // namespace
 
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
 int main() { return runApp(GetModuleHandleW(nullptr)); }
 #else
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) { return runApp(instance); }

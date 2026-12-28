@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 ytmui contributors
+Copyright (c) 2026 Ymaui contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -23,7 +23,8 @@ SOFTWARE.
 Third-party materials are not covered by this license. This includes the
 Yandex Music name and logo, the YS Text and YS Music Headline fonts, the
 Yandex Music interface icons, and content fetched from Yandex Music at runtime
-(the bundled default cover `assets/covers/liked.jpg` and the app icon use
-Yandex Music artwork; other cover art is not included in this repository).
+(the bundled default cover `assets/covers/liked.jpg` uses Yandex Music artwork;
+other cover art is not included in this repository). The Ymaui name, wordmark
+and app icon are original project branding.
 stb_image is distributed under its own license. See THIRD_PARTY_NOTICES.md for
 details.

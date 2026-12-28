@@ -32,6 +32,7 @@ public:
     void mouseWheel(int delta);
     void keyDown(int vk);
     void mediaKey(int vk);
+    void setPlaying(bool play);
     void charInput(wchar_t ch);
     void focusLost();
     int cursorKind() const { return cursor_; }

@@ -9,7 +9,7 @@
 *.obj
 
 # Local runtime data
-/.volna-cache/
+/.ymaui-cache/
 /test-cache/
 mne-nravitsya.txt
 *.log

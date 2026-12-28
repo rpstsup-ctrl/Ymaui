@@ -195,7 +195,7 @@ bool httpGet(const std::string& urlUtf8, const std::string& token, std::string& 
         return false;
     }
     const bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
-    HINTERNET session = WinHttpOpen(L"ASCIIWave/1.0 (Windows; DirectX ASCII player)",
+    HINTERNET session = WinHttpOpen(L"Ymaui/1.0 (Windows; DirectX ASCII player)",
                                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                     WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) {
@@ -212,7 +212,7 @@ bool httpGet(const std::string& urlUtf8, const std::string& token, std::string& 
                             : nullptr;
     bool ok = false;
     if (req) {
-        std::wstring headers = L"User-Agent: ASCIIWave/1.0\r\nAccept: */*\r\n";
+        std::wstring headers = L"User-Agent: Ymaui/1.0\r\nAccept: */*\r\n";
         if (!token.empty()) headers += L"Authorization: OAuth " + widen(token) + L"\r\n";
         if (!requestBody.empty() && contentType) {
             headers += L"Content-Type: " + std::wstring(contentType) + L"\r\n";
@@ -587,13 +587,13 @@ void AudioEngine::init(const std::string& fallbackDir) {
         CloseHandle(h);
         return true;
     };
-    const std::wstring primaryBase = root + L"\\ASCIIWave";
+    const std::wstring primaryBase = root + L"\\Ymaui";
     const std::wstring primary = primaryBase + L"\\cache";
     std::wstring fallbackBase = widen(fallbackDir);
     if (!fallbackBase.empty() && fallbackBase.back() != L'/' && fallbackBase.back() != L'\\') {
         fallbackBase.push_back(L'\\');
     }
-    fallbackBase += L".volna-cache";
+    fallbackBase += L".ymaui-cache";
     if (writableDir(primary)) {
         d_->cacheDir = primary;
     } else if (writableDir(fallbackBase)) {
@@ -601,7 +601,7 @@ void AudioEngine::init(const std::string& fallbackDir) {
     } else {
         d_->cacheDir = primary;
     }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[audio] cache root='%s'\n", narrow(d_->cacheDir).c_str());
 #endif
     wchar_t tok[2048]{};
@@ -617,7 +617,7 @@ void AudioEngine::init(const std::string& fallbackDir) {
         const std::string saved = authLoadToken(fallbackDir);
         if (!saved.empty()) d_->tokenFromEnv = widen(saved);
     }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[audio] auth=%s\n", d_->tokenFromEnv.empty() ? "none" : "account");
 #endif
     d_->worker = std::thread(workerMain, d_);
@@ -1293,7 +1293,7 @@ std::wstring sessionStorageDir() {
     const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
     if (!n) return {};
     std::wstring dir(local, n);
-    dir += L"\\ytmui";
+    dir += L"\\Ymaui";
     return dir;
 }
 
@@ -1301,8 +1301,22 @@ std::wstring fallbackSessionPath(const std::string& fallbackDir) {
     std::wstring dir = widen(fallbackDir);
     if (dir.empty()) return {};
     if (dir.back() != L'\\' && dir.back() != L'/') dir.push_back(L'\\');
-    dir += L".volna-cache";
+    dir += L".ymaui-cache";
     return dir + L"\\session.dat";
+}
+
+std::wstring legacyAppSessionPath() {
+    wchar_t local[1024]{};
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
+    if (!n) return {};
+    return std::wstring(local, n) + L"\\ytmui\\session.dat";
+}
+
+std::wstring legacyFallbackSessionPath(const std::string& fallbackDir) {
+    std::wstring dir = widen(fallbackDir);
+    if (dir.empty()) return {};
+    if (dir.back() != L'\\' && dir.back() != L'/') dir.push_back(L'\\');
+    return dir + L".volna-cache\\session.dat";
 }
 
 bool encryptTokenBlob(const std::string& token, std::string& blob, std::string& err) {
@@ -1310,7 +1324,7 @@ bool encryptTokenBlob(const std::string& token, std::string& blob, std::string& 
     in.pbData = reinterpret_cast<BYTE*>(const_cast<char*>(token.data()));
     in.cbData = static_cast<DWORD>(token.size());
     DATA_BLOB out{};
-    if (!CryptProtectData(&in, L"ytmui session", nullptr, nullptr, nullptr,
+    if (!CryptProtectData(&in, L"Ymaui session", nullptr, nullptr, nullptr,
                           CRYPTPROTECT_UI_FORBIDDEN, &out)) {
         err = "Windows не смогла зашифровать сессию";
         return false;
@@ -1533,6 +1547,31 @@ std::string authLoadToken(const std::string& fallbackDir) {
             return token;
         }
     }
+    // Move an existing DPAPI session from the previous product name once, so users
+    // keep their login after the rename.
+    std::vector<std::wstring> legacyPaths;
+    const std::wstring legacy = legacyAppSessionPath();
+    if (!legacy.empty()) legacyPaths.push_back(legacy);
+    const std::wstring legacyFb = legacyFallbackSessionPath(fallbackDir);
+    if (!legacyFb.empty()) legacyPaths.push_back(legacyFb);
+    for (const std::wstring& path : legacyPaths) {
+        std::string blob, token;
+        if (!readBinaryFileW(path, blob) || !decryptTokenBlob(blob, token) || token.empty()) {
+            continue;
+        }
+        bool migrated = false;
+        if (!dir.empty() && ensureDirW(dir) && writeBinaryFileW(dir + L"\\session.dat", blob)) {
+            migrated = true;
+        } else if (!fb.empty()) {
+            const size_t slash = fb.find_last_of(L'\\');
+            if (slash != std::wstring::npos && ensureDirW(fb.substr(0, slash)) &&
+                writeBinaryFileW(fb, blob)) {
+                migrated = true;
+            }
+        }
+        if (migrated) DeleteFileW(path.c_str());
+        return token;
+    }
     return {};
 }
 
@@ -1575,6 +1614,14 @@ bool authClearToken(const std::string& fallbackDir, std::string& err) {
     if (!fb.empty() && GetFileAttributesW(fb.c_str()) != INVALID_FILE_ATTRIBUTES &&
         !DeleteFileW(fb.c_str())) {
         ok = false;
+    }
+    const std::vector<std::wstring> legacy = {legacyAppSessionPath(),
+                                              legacyFallbackSessionPath(fallbackDir)};
+    for (const std::wstring& path : legacy) {
+        if (!path.empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+            !DeleteFileW(path.c_str())) {
+            ok = false;
+        }
     }
     if (!ok) err = "Не удалось удалить сохранённый вход";
     return ok;

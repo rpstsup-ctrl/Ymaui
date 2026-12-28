@@ -39,16 +39,16 @@ $libs = @(
 
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist') | Out-Null
 if ($Console) {
-    $flags += '-DVOLNA_CONSOLE'
-    $out = 'dist\ytmui-dev.exe'
+    $flags += '-DYMAUI_CONSOLE'
+    $out = 'dist\Ymaui-dev.exe'
 } else {
     $flags += '-Wl,--subsystem,windows'
-    $out = 'dist\ytmui.exe'
+    $out = 'dist\Ymaui.exe'
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.zig-cache') | Out-Null
-$resource = Join-Path $root '.zig-cache\ytmui.res'
-& $zig rc /fo $resource (Join-Path $root 'src\ytmui.rc')
+$resource = Join-Path $root '.zig-cache\Ymaui.res'
+& $zig rc /fo $resource (Join-Path $root 'src\Ymaui.rc')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $zig c++ @flags @sources $resource -o $out @libs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -69,7 +69,7 @@ if ($Package) {
         Remove-Item -LiteralPath $stage -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'dist\ytmui.exe') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root 'dist\Ymaui.exe') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'dist\assets') -Destination $stage -Recurse
     foreach ($doc in @('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
                        'CONTRIBUTING.md', 'SECURITY.md', 'VERSION')) {
@@ -84,7 +84,7 @@ if ($Package) {
         New-Item -ItemType Directory -Force -Path $stageDocs | Out-Null
         Copy-Item -LiteralPath $screenshots -Destination $stageDocs -Recurse -Force
     }
-    $zip = Join-Path $releaseDir "ytmui-$version-win64.zip"
+    $zip = Join-Path $releaseDir "Ymaui-$version-win64.zip"
     if (Test-Path -LiteralPath $zip) {
         Remove-Item -LiteralPath $zip -Force
     }

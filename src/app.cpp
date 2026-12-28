@@ -52,11 +52,11 @@ std::string coverSafeId(const std::string& id) {
 }
 
 std::string liveTrackCoverPath(const std::string& baseDir, const std::string& yandexId) {
-    return baseDir + ".volna-cache/live/cover_" + coverSafeId(yandexId) + ".jpg";
+    return baseDir + ".ymaui-cache/live/cover_" + coverSafeId(yandexId) + ".jpg";
 }
 
 std::string livePlaylistCoverPath(const std::string& baseDir, const std::string& uid, int kind) {
-    return baseDir + ".volna-cache/live/playlist_" + coverSafeId(uid) + "_" +
+    return baseDir + ".ymaui-cache/live/playlist_" + coverSafeId(uid) + "_" +
            std::to_string(kind) + ".jpg";
 }
 
@@ -212,8 +212,8 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
         {ICON_CLOSE, "close"},               {ICON_RESET, "reset"},
         {ICON_ARROW_RIGHT, "arrow_right"},   {ICON_PLAY_PLAIN, "play_plain"},
         {ICON_PAUSE_PLAIN, "pause_plain"},   {ICON_LIGHTNING, "lightning"},
-        {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "ytmui_wordmark_small"},
-        {ICON_BRAND_LARGE, "ytmui_wordmark"},
+        {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "Ymaui_wordmark_small"},
+        {ICON_BRAND_LARGE, "Ymaui_wordmark"},
     };
     for (const auto& ic : icons) {
         renderer.loadCoverImage(ic.slot, baseDir_ + "assets/icons/" + ic.file + ".png");
@@ -260,7 +260,7 @@ void App::loadAppSettings() {
     disableIntroAnimation_ = false;
     waveVibrationEnabled_ = true;
     waveFixedHue_ = -1.f;
-    std::ifstream f(baseDir_ + "ytmui-settings.ini");
+    std::ifstream f(baseDir_ + "Ymaui-settings.ini");
     std::string line;
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
@@ -276,7 +276,7 @@ void App::loadAppSettings() {
 }
 
 void App::saveAppSettings() {
-    std::ofstream f(baseDir_ + "ytmui-settings.ini", std::ios::trunc);
+    std::ofstream f(baseDir_ + "Ymaui-settings.ini", std::ios::trunc);
     if (!f) return;
     f << "intro_animation=" << (disableIntroAnimation_ ? 0 : 1) << "\n";
     f << "wave_vibration=" << (waveVibrationEnabled_ ? 1 : 0) << "\n";
@@ -300,7 +300,7 @@ void App::scheduleTrackCoverRetry(int index) {
         return;
     }
     coverRetryAt_[index] = now_ + kRetryDelays[failed - 1];
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[cover] retry track=%s attempt=%d in %.0fs\n",
                  track(index).yandexId.c_str(), failed, kRetryDelays[failed - 1]);
 #endif
@@ -328,7 +328,7 @@ void App::ensureCover(int index) {
                 deleteUtf8File(staticCoverPaths_[index]);
                 staticCoverPaths_[index].clear();
                 staticCoverQueued_[index] = 0;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
                 std::fprintf(stderr, "[cover] unreadable track=%s, scheduling retry\n",
                              track(index).yandexId.c_str());
 #endif
@@ -359,7 +359,7 @@ void App::ensureCover(int index) {
         deleteUtf8File(dynamicCoverPaths_[d]);
         dynamicCoverPaths_[d].clear();
         if (d < dynamicCoverQueued_.size()) dynamicCoverQueued_[d] = 0;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[cover] unreadable track=%s, scheduling retry\n",
                      track(index).yandexId.c_str());
 #endif
@@ -374,7 +374,7 @@ void App::ensureCover(int index) {
         }
     } else if (index < static_cast<int>(coverTried_.size())) {
         coverTried_[index] = 1;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[cover] no url for track=%s\n", track(index).yandexId.c_str());
 #endif
     }
@@ -726,7 +726,7 @@ void App::applyWaveSession(const LikeOutcome& outcome) {
     waveSessionId_ = outcome.waveSessionId;
     waveName_ = outcome.waveName.empty() ? "Моя волна" : outcome.waveName;
     waveSeeds_ = outcome.waveSeeds.empty() ? waveSeedsFromPrefs() : outcome.waveSeeds;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[wave] session name='%s' tracks=%zu seeds=%zu first=%d id=%s\n",
                  waveName_.c_str(), ids.size(), waveSeeds_.size(), ids[0],
                  track(ids[0]).yandexId.c_str());
@@ -770,12 +770,12 @@ void App::appendWaveBatch(const std::vector<YandexWaveTrack>& tracks) {
     }
     if (added == 0) {
         waveNextAt_ = now_ + 1.2;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[wave] appended=0 (all duplicates) queue=%zu\n", queue_.size());
 #endif
         return;
     }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[wave] appended=%d queue=%zu remaining=%zu\n", added, queue_.size(),
                  queue_.size() - static_cast<size_t>(queueIndex_ + 1));
 #endif
@@ -799,7 +799,7 @@ void App::saveWaveForSource() {
     hasSavedWave_ = true;
     savedWaveQueue_ = queue_;
     savedWaveIndex_ = queueIndex_ + 1;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[wave] save for source: queue=%zu resume=%d\n", queue_.size(),
                  savedWaveIndex_);
 #endif
@@ -822,7 +822,7 @@ bool App::resumeSavedWave() {
     if (savedWaveIndex_ >= 0 && savedWaveIndex_ < static_cast<int>(queue_.size())) {
         queueIndex_ = savedWaveIndex_;
         current_ = queue_[queueIndex_];
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[wave] resume: queue=%zu index=%d current=%d\n", queue_.size(),
                      queueIndex_, current_);
 #endif
@@ -835,7 +835,7 @@ bool App::resumeSavedWave() {
         audio_.stop();
         audioState_ = AUDIO_EMPTY;
         audioTrack_ = -1;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[wave] resume at end: queue=%zu, requesting next batch\n",
                      queue_.size());
 #endif
@@ -900,7 +900,7 @@ void App::schedulePlaylistCoverRetry(int index) {
         return;
     }
     playlistCoverRetryAt_[index] = now_ + kRetryDelays[failed - 1];
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     const int kind = index < static_cast<int>(accountPlaylists_.size())
                          ? accountPlaylists_[index].kind
                          : 0;
@@ -942,7 +942,7 @@ void App::ensurePlaylistCover(int index) {
         deleteUtf8File(playlistCoverPaths_[index]);
         playlistCoverPaths_[index].clear();
         playlistCoverQueued_[index] = 0;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[cover] unreadable playlist kind=%d, scheduling retry\n",
                      accountPlaylists_[index].kind);
 #endif
@@ -990,7 +990,7 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     accountUid_ = outcome.library.uid;
     accountName_ = outcome.library.name;
     accountLibraryLoaded_ = true;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[library] account=%s playlists=%zu liked=%zu\n",
                  accountName_.c_str(), outcome.library.playlists.size(),
                  outcome.library.likedTracks.size());
@@ -1104,7 +1104,7 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     accountLikedOrder_ = std::move(order);
     dislikedYandexIds_.clear();
     for (const std::string& id : outcome.library.dislikedIds) dislikedYandexIds_.insert(id);
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[library] liked-order=%zu first=%s\n", accountLikedOrder_.size(),
                  accountLikedOrder_.empty() ? "" : track(accountLikedOrder_.front()).yandexId.c_str());
 #endif
@@ -1164,7 +1164,7 @@ void App::applyPlaylistTracks(const LikeOutcome& outcome) {
         if (idx >= 0 && !containsInt(pl.tracks, idx)) pl.tracks.push_back(idx);
     }
     pl.trackCount = static_cast<int>(pl.tracks.size());
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[library] playlist=%d kind=%d tracks=%d\n", index,
                  accountPlaylists_[index].kind, pl.trackCount);
 #endif
@@ -1552,7 +1552,7 @@ void App::completeLogin(const LikeOutcome& outcome) {
     filter_ = 0;
     accountUid_ = outcome.accountUid;
     accountName_ = outcome.accountName;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[auth] login ok account=%s\n", accountName_.c_str());
 #endif
     {
@@ -1782,7 +1782,7 @@ void App::tick(double now, double dt) {
         if (status == 1) {
             audioState_ = AUDIO_READY;
             progress_ = 0.0;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
             std::fprintf(stderr, "[audio] ready track=%d dur=%.2f output=%d\n", audioTrack_,
                          audio_.duration(), audio_.audioAvailable() ? 1 : 0);
 #endif
@@ -1797,7 +1797,7 @@ void App::tick(double now, double dt) {
         } else if (status < 0) {
             audioState_ = AUDIO_ERROR;
             audioError_ = err.empty() ? "неизвестная ошибка" : err;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
             std::fprintf(stderr, "[audio] error track=%d: %s\n", audioTrack_, err.c_str());
 #endif
             audio_.stop();
@@ -1879,7 +1879,7 @@ void App::tick(double now, double dt) {
                         }
                         playlistCoverQueued_[pi] = 0;
                     }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
                     if (!outcome.ok) {
                         std::fprintf(stderr, "[cover] playlist kind=%d failed: %s\n",
                                      outcome.playlistKind, outcome.error.c_str());
@@ -1925,7 +1925,7 @@ void App::tick(double now, double dt) {
                             if (d < dynamicCoverQueued_.size()) dynamicCoverQueued_[d] = 0;
                         }
                     }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
                     if (outcome.ok) {
                         std::fprintf(stderr, "[cover] ok track=%s\n",
                                      track(outcome.index).yandexId.c_str());
@@ -2005,7 +2005,7 @@ void App::tick(double now, double dt) {
                         }
                     }
                 }
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
                 std::fprintf(stderr, "[search] query='%s' ok=%d results=%zu err='%s'\n",
                              outcome.query.c_str(), outcome.ok ? 1 : 0,
                              outcome.searchTracks.size(), outcome.error.c_str());
@@ -2163,9 +2163,15 @@ void App::togglePlay() {
     if (playing_) {
         playing_ = false;
         audio_.stop();
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[media] paused\n");
+#endif
         return;
     }
     playing_ = true;
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[media] playing\n");
+#endif
     if (audioState_ == AUDIO_READY && audioTrack_ == current_) {
         if (progress_ >= currentDuration() - 0.05) progress_ = 0.0;
         audio_.startAt(progress_);
@@ -2175,6 +2181,10 @@ void App::togglePlay() {
         progress_ = 0.0;
         beginAudio(current_, true);
     }
+}
+
+void App::setPlaying(bool play) {
+    if (playing_ != play) togglePlay();
 }
 
 void App::startQueue(int context, const std::vector<int>& ids, int trackIndex) {
@@ -2977,7 +2987,7 @@ void App::mouseDown(int x, int y) {
         return;
     }
     const int id = regions_[idx].id;
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[input] down %d,%d -> id=%d\n", x, y, id);
 #endif
     if (id != RID_SEARCH && id != 0) searchFocused_ = false;
@@ -3032,7 +3042,7 @@ void App::mouseUp(int x, int y) {
     if (id != 0) {
         int idx = hitIndex(static_cast<float>(x), static_cast<float>(y));
         if (idx >= 0 && regions_[idx].id == id) {
-#ifdef VOLNA_CONSOLE
+#ifdef YMAUI_CONSOLE
             std::fprintf(stderr, "[input] up %d,%d -> invoke %d\n", x, y, id);
 #endif
             invoke(id);

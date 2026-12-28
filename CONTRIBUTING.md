@@ -1,6 +1,6 @@
 # Участие в разработке
 
-Спасибо за интерес к ytmui. Проект небольшой, поэтому для заметных изменений
+Спасибо за интерес к Ymaui. Проект небольшой, поэтому для заметных изменений
 сначала откройте issue и опишите задачу, а уже потом присылайте PR.
 
 ## Сборка и проверка
@@ -9,10 +9,10 @@
 
 ```powershell
 pip install ziglang==0.17.1
-.\build.ps1                 # релиз: dist\ytmui.exe
-.\build.ps1 -Console        # отладочная сборка с консолью: dist\ytmui-dev.exe
-.\build.ps1 -Package        # релиз + release\ytmui-<версия>-win64.zip и .sha256
-.\dist\ytmui.exe --selftest # проверка без запуска интерфейса
+.\build.ps1                 # релиз: dist\Ymaui.exe
+.\build.ps1 -Console        # отладочная сборка с консолью: dist\Ymaui-dev.exe
+.\build.ps1 -Package        # релиз + release\Ymaui-<версия>-win64.zip и .sha256
+.\dist\Ymaui.exe --selftest # проверка без запуска интерфейса
 ```
 
 `-Console` и `-Package` вместе не используются. Если Zig уже установлен в `PATH`
@@ -36,7 +36,7 @@ pip install ziglang==0.17.1
 - **Токены и секреты:** OAuth-токены Яндекса (`y0_…`), заголовки `Authorization`,
   `YANDEX_MUSIC_TOKEN`, `.env*`, сертификаты и ключи подписи (`*.pfx`, `*.p12`,
   `*.pem`, `*.key`).
-- **Локальные сессии и кэши:** `session.dat`, `.volna-cache/`, `test-cache/`,
+- **Локальные сессии и кэши:** `session.dat`, `.ymaui-cache/`, `test-cache/`,
   `mne-nravitsya.txt`, `*.log`.
 - **Артефакты сборки и тестов:** `dist/`, `release/`, `.zig-cache*/`, `*.pdb`,
   `*.o`, `*.obj`, архивы `*.zip` и `*.sha256`.
