@@ -21,6 +21,7 @@ public:
     int width() const { return width_; }
     int height() const { return height_; }
     const std::string& error() const { return error_; }
+    void setGlobalAlpha(float alpha);
 
     void begin(double time);
     void addShape(int layer, Rect r, float radius, Col top, Col bottom, float border = 0.f,
@@ -40,17 +41,18 @@ public:
     void artAura(int layer, Rect rect, double time, float alpha, float pulse, float pointerX,
                  float pointerY, const Palette& pal, float activity, float wallTime, float beat,
                  float intro = 2.f);
-    void artTitle(int layer, Rect rect, double time, float alpha, float pulse);
+    void artTitle(int layer, Rect rect, double time, float alpha, float pulse, const Palette& pal);
     void artCover(int layer, Rect rect, int kind, const Palette& pal, double time, float radius,
                   float reveal = 1.f, float alpha = 1.f, float seed = 0.f);
     void artOrb(int layer, Rect rect, int moodIndex, double time, float alpha = 1.f);
-    bool loadCoverImage(int slot, const std::string& path);
+    bool loadCoverImage(int slot, const std::string& path, int maxDim = 256);
     bool hasCoverImage(int slot) const;
     void addImage(int layer, Rect rect, int slot, float radius, float reveal = 1.f,
                   float alpha = 1.f);
     void addFill(int layer, Rect rect, float radius, float fraction, Col top, Col bottom,
                  float alpha = 1.f);
     void addIcon(int layer, Rect rect, int slot, Col tint, float alpha = 1.f);
+    void setClip(int layer, Rect rect);
     void updateTitleMask(int w, int h);
     bool end();
 
@@ -112,6 +114,7 @@ private:
     int width_ = 0;
     int height_ = 0;
     double frameTime_ = 0.0;
+    float globalAlpha_ = 1.f;
     std::string error_;
 
     ID3D11Device* device_ = nullptr;
@@ -134,6 +137,7 @@ private:
 
     ID3D11BlendState* blendPremul_ = nullptr;
     ID3D11RasterizerState* raster_ = nullptr;
+    ID3D11RasterizerState* rasterClip_ = nullptr;
     ID3D11SamplerState* sampler_ = nullptr;
     ID3D11Buffer* frameCB_ = nullptr;
     ID3D11Buffer* artCB_ = nullptr;
@@ -163,4 +167,6 @@ private:
     size_t shapeCount_[kLayers]{};
     size_t glyphStart_[kLayers]{};
     size_t glyphCount_[kLayers]{};
+    Rect layerClip_[kLayers]{};
+    bool layerClipOn_[kLayers]{};
 };

@@ -1986,3 +1986,157 @@ bool yandexSearchTracks(const std::string& token, const std::string& query,
     }
     return true;
 }
+
+namespace {
+
+std::string lowerAscii(std::string text) {
+    for (char& c : text) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return text;
+}
+
+bool endsWith(const std::string& text, const std::string& suffix) {
+    return text.size() >= suffix.size() &&
+           text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::string sha256Hex(const std::string& data) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    std::string out;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) return out;
+    if (BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) == 0) {
+        if (BCryptHashData(hash, reinterpret_cast<PUCHAR>(const_cast<char*>(data.data())),
+                           static_cast<ULONG>(data.size()), 0) == 0) {
+            UCHAR digest[32]{};
+            if (BCryptFinishHash(hash, digest, static_cast<ULONG>(std::size(digest)), 0) == 0) {
+                static const char* hex = "0123456789abcdef";
+                out.resize(64);
+                for (int i = 0; i < 32; ++i) {
+                    out[i * 2] = hex[digest[i] >> 4];
+                    out[i * 2 + 1] = hex[digest[i] & 15];
+                }
+            }
+        }
+        BCryptDestroyHash(hash);
+    }
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return out;
+}
+
+}  // namespace
+
+bool ymauiFetchLatestRelease(const std::string& apiUrl, std::string& tag, std::string& zipUrl,
+                             std::string& shaUrl, std::string& err) {
+    tag.clear();
+    zipUrl.clear();
+    shaUrl.clear();
+    err.clear();
+    std::string body;
+    long status = 0;
+    if (!httpGet(apiUrl, {}, body, status, err)) {
+        if (err.empty()) {
+            err = "Не удалось проверить обновления (HTTP " + std::to_string(status) + ")";
+        }
+        return false;
+    }
+    tag = jsonText(body, "tag_name");
+    if (tag.empty()) {
+        err = "В ответе нет тега релиза";
+        return false;
+    }
+    std::string zipName;
+    const std::vector<std::string> assets = jsonObjectArray(body, "assets");
+    for (const std::string& asset : assets) {
+        const std::string name = lowerAscii(jsonText(asset, "name"));
+        const std::string url = jsonText(asset, "browser_download_url");
+        if (url.empty()) continue;
+        if (name.rfind("ymaui-", 0) == 0 && endsWith(name, "-win64.zip")) {
+            zipName = name;
+            zipUrl = url;
+            break;
+        }
+    }
+    if (zipName.empty()) {
+        err = "В релизе нет архива Ymaui для Windows";
+        return false;
+    }
+    for (const std::string& asset : assets) {
+        const std::string name = lowerAscii(jsonText(asset, "name"));
+        const std::string url = jsonText(asset, "browser_download_url");
+        if (url.empty()) continue;
+        if (name == zipName + ".sha256" ||
+            name == zipName.substr(0, zipName.size() - 4) + ".sha256") {
+            shaUrl = url;
+            break;
+        }
+    }
+    if (shaUrl.empty()) {
+        err = "В релизе нет файла SHA-256";
+        return false;
+    }
+    return true;
+}
+
+bool ymauiDownloadUpdate(const std::string& zipUrl, const std::string& shaUrl,
+                         const std::string& zipPath, std::string& err) {
+    err.clear();
+    std::string sums;
+    long status = 0;
+    if (!httpGet(shaUrl, {}, sums, status, err)) {
+        if (err.empty()) err = "Не удалось скачать SHA-256 (HTTP " + std::to_string(status) + ")";
+        return false;
+    }
+    std::string expected;
+    for (const char c : sums) {
+        char hex = 0;
+        if (c >= '0' && c <= '9') hex = c;
+        else if (c >= 'a' && c <= 'f') hex = c;
+        else if (c >= 'A' && c <= 'F') hex = static_cast<char>(c - 'A' + 'a');
+        if (!hex) break;
+        expected.push_back(hex);
+        if (expected.size() == 64) break;
+    }
+    if (expected.size() != 64) {
+        err = "Некорректный файл SHA-256";
+        return false;
+    }
+    std::string archive;
+    if (!httpGet(zipUrl, {}, archive, status, err)) {
+        if (err.empty()) err = "Не удалось скачать обновление (HTTP " + std::to_string(status) + ")";
+        return false;
+    }
+    if (archive.size() < 4 || archive[0] != 'P' || archive[1] != 'K') {
+        err = "Скачанный файл обновления повреждён";
+        return false;
+    }
+    if (sha256Hex(archive) != expected) {
+        err = "Контрольная сумма обновления не совпадает";
+        return false;
+    }
+    const std::wstring wideZip = widen(zipPath);
+    HANDLE file = CreateFileW(wideZip.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[update] cannot create '%s' (error %lu)\n", zipPath.c_str(),
+                     GetLastError());
+#endif
+        err = "Не удалось сохранить обновление";
+        return false;
+    }
+    DWORD written = 0;
+    const bool saved = WriteFile(file, archive.data(), static_cast<DWORD>(archive.size()), &written,
+                                 nullptr) && written == static_cast<DWORD>(archive.size());
+    CloseHandle(file);
+    if (!saved) {
+        DeleteFileW(wideZip.c_str());
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[update] cannot write '%s'\n", zipPath.c_str());
+#endif
+        err = "Не удалось сохранить обновление";
+        return false;
+    }
+    return true;
+}

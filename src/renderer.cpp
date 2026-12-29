@@ -5,6 +5,8 @@
 
 #include <d3dcompiler.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
@@ -170,6 +172,8 @@ bool Renderer::createBuffers() {
     rd.MultisampleEnable = FALSE;
     rd.AntialiasedLineEnable = FALSE;
     if (FAILED(device_->CreateRasterizerState(&rd, &raster_))) return false;
+    rd.ScissorEnable = TRUE;
+    if (FAILED(device_->CreateRasterizerState(&rd, &rasterClip_))) return false;
 
     // 1x1 transparent placeholder for the title mask before the first draw.
     uint8_t zero = 0;
@@ -304,6 +308,7 @@ void Renderer::shutdown() {
     rel(frameCB_);
     rel(artCB_);
     rel(sampler_);
+    rel(rasterClip_);
     rel(raster_);
     rel(blendPremul_);
     rel(psImage_);
@@ -327,6 +332,8 @@ void Renderer::shutdown() {
 
 void Renderer::begin(double time) {
     frameTime_ = time;
+    globalAlpha_ = 1.f;
+    for (bool& on : layerClipOn_) on = false;
     for (auto& layer : layers_) {
         layer.shapes.clear();
         layer.glyphs.clear();
@@ -334,11 +341,24 @@ void Renderer::begin(double time) {
     }
 }
 
+void Renderer::setGlobalAlpha(float alpha) {
+    globalAlpha_ = std::clamp(alpha, 0.f, 1.f);
+}
+
+void Renderer::setClip(int layer, Rect rect) {
+    if (layer < 0 || layer >= kLayers) return;
+    layerClip_[layer] = rect;
+    layerClipOn_[layer] = true;
+}
+
 void Renderer::emitShape(int layer, Rect r, float radius, Col top, Col bottom, float border, Col bc) {
     if (layer < 0 || layer >= kLayers) return;
     auto& out = layers_[layer].shapes;
     const float hx = r.w * 0.5f;
     const float hy = r.h * 0.5f;
+    // Give the antialiasing room outside the nominal bounds; otherwise the
+    // outer half of the edge coverage is cut off at the quad boundary.
+    const float pad = 2.f;
     radius = clampf(radius, 0.f, std::min(hx, hy));
     border = clampf(border, 0.f, std::min(hx, hy));
     const float cx = r.x + hx;
@@ -348,17 +368,23 @@ void Renderer::emitShape(int layer, Rect r, float radius, Col top, Col bottom, f
     const int order[6] = {0, 1, 2, 2, 1, 3};
     for (int k : order) {
         ShapeVertex v{};
-        v.lx = lx[k];
-        v.ly = ly[k];
+        v.lx = lx[k] < 0.f ? lx[k] - pad : lx[k] + pad;
+        v.ly = ly[k] < 0.f ? ly[k] - pad : ly[k] + pad;
         v.x = cx + v.lx;
         v.y = cy + v.ly;
         v.hx = hx;
         v.hy = hy;
         v.radius = radius;
         v.border = border;
-        copyColor(v.c1, top);
-        copyColor(v.c2, bottom);
-        copyColor(v.cb, bc);
+        Col c1 = top;
+        Col c2 = bottom;
+        Col cb = bc;
+        c1.a *= globalAlpha_;
+        c2.a *= globalAlpha_;
+        cb.a *= globalAlpha_;
+        copyColor(v.c1, c1);
+        copyColor(v.c2, c2);
+        copyColor(v.cb, cb);
         out.push_back(v);
     }
 }
@@ -429,7 +455,7 @@ void Renderer::addText(int layer, float x, float yTop, const std::string& text, 
     if (layer < 0 || layer >= kLayers || text.empty() || size <= 0.f) return;
     auto& out = layers_[layer].glyphs;
     Col c = color;
-    c.a *= alpha;
+    c.a *= alpha * globalAlpha_;
     const float scale = size / atlas_.em;
     const float quadW = atlas_.cellW * scale;
     const float quadH = atlas_.cellH * scale;
@@ -501,6 +527,7 @@ void Renderer::artAura(int layer, Rect rect, double time, float alpha, float pul
                        float pointerY, const Palette& pal, float activity, float wallTime,
                        float beat, float intro) {
     if (layer < 0 || layer >= kLayers) return;
+    alpha *= globalAlpha_;
     ArtDraw back;
     back.shader = 0;
     back.rect = rect;
@@ -524,20 +551,24 @@ void Renderer::artAura(int layer, Rect rect, double time, float alpha, float pul
     layers_[layer].arts.push_back(front);
 }
 
-void Renderer::artTitle(int layer, Rect rect, double time, float alpha, float pulse) {
+void Renderer::artTitle(int layer, Rect rect, double time, float alpha, float pulse,
+                        const Palette& pal) {
     if (layer < 0 || layer >= kLayers) return;
+    alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 1;
     a.rect = rect;
     a.time = static_cast<float>(std::fmod(time, 3600.0));
     a.alpha = alpha;
     a.pulse = pulse;
+    a.pal = pal;
     layers_[layer].arts.push_back(a);
 }
 
 void Renderer::artCover(int layer, Rect rect, int kind, const Palette& pal, double time, float radius,
                         float reveal, float alpha, float seed) {
     if (layer < 0 || layer >= kLayers) return;
+    alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 2;
     a.kind = kind;
@@ -560,7 +591,7 @@ bool Renderer::hasCoverImage(int slot) const {
     return slot >= 0 && slot < kCoverSlots && coverSrv_[slot] != nullptr;
 }
 
-bool Renderer::loadCoverImage(int slot, const std::string& path) {
+bool Renderer::loadCoverImage(int slot, const std::string& path, int maxDim) {
     if (slot < 0 || slot >= kCoverSlots || !device_ || !context_) return false;
     int w = 0, h = 0, comp = 0;
     unsigned char* pixels = stbi_load(path.c_str(), &w, &h, &comp, 4);
@@ -568,9 +599,60 @@ bool Renderer::loadCoverImage(int slot, const std::string& path) {
         if (pixels) stbi_image_free(pixels);
         return false;
     }
+    std::vector<unsigned char> scaled;
+    int tw = w;
+    int th = h;
+    if (maxDim > 0 && (w > maxDim || h > maxDim)) {
+        const float scale = static_cast<float>(maxDim) / static_cast<float>(std::max(w, h));
+        tw = std::max(1, static_cast<int>(std::lround(w * scale)));
+        th = std::max(1, static_cast<int>(std::lround(h * scale)));
+        scaled.resize(static_cast<size_t>(tw) * static_cast<size_t>(th) * 4);
+        for (int y = 0; y < th; ++y) {
+            const float sy = (static_cast<float>(y) + 0.5f) * static_cast<float>(h) /
+                                 static_cast<float>(th) -
+                             0.5f;
+            int y0 = static_cast<int>(std::floor(sy));
+            float wy = sy - static_cast<float>(y0);
+            if (y0 < 0) {
+                y0 = 0;
+                wy = 0.f;
+            }
+            const int y1 = std::min(y0 + 1, h - 1);
+            for (int x = 0; x < tw; ++x) {
+                const float sx = (static_cast<float>(x) + 0.5f) * static_cast<float>(w) /
+                                     static_cast<float>(tw) -
+                                 0.5f;
+                int x0 = static_cast<int>(std::floor(sx));
+                float wx = sx - static_cast<float>(x0);
+                if (x0 < 0) {
+                    x0 = 0;
+                    wx = 0.f;
+                }
+                const int x1 = std::min(x0 + 1, w - 1);
+                const size_t i00 =
+                    (static_cast<size_t>(y0) * w + static_cast<size_t>(x0)) * 4;
+                const size_t i10 =
+                    (static_cast<size_t>(y0) * w + static_cast<size_t>(x1)) * 4;
+                const size_t i01 =
+                    (static_cast<size_t>(y1) * w + static_cast<size_t>(x0)) * 4;
+                const size_t i11 =
+                    (static_cast<size_t>(y1) * w + static_cast<size_t>(x1)) * 4;
+                const size_t out = (static_cast<size_t>(y) * tw + static_cast<size_t>(x)) * 4;
+                for (int c = 0; c < 4; ++c) {
+                    const float top =
+                        pixels[i00 + c] + (pixels[i10 + c] - pixels[i00 + c]) * wx;
+                    const float bottom =
+                        pixels[i01 + c] + (pixels[i11 + c] - pixels[i01 + c]) * wx;
+                    scaled[out + c] = static_cast<unsigned char>(
+                        std::clamp(top + (bottom - top) * wy, 0.f, 255.f) + 0.5f);
+                }
+            }
+        }
+    }
+    const unsigned char* upload = scaled.empty() ? pixels : scaled.data();
     D3D11_TEXTURE2D_DESC td{};
-    td.Width = static_cast<UINT>(w);
-    td.Height = static_cast<UINT>(h);
+    td.Width = static_cast<UINT>(tw);
+    td.Height = static_cast<UINT>(th);
     td.MipLevels = 1;
     td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -585,7 +667,7 @@ bool Renderer::loadCoverImage(int slot, const std::string& path) {
         stbi_image_free(pixels);
         return false;
     }
-    context_->UpdateSubresource(tex, 0, nullptr, pixels, static_cast<UINT>(w * 4), 0);
+    context_->UpdateSubresource(tex, 0, nullptr, upload, static_cast<UINT>(tw * 4), 0);
     stbi_image_free(pixels);
     D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
     sv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -603,6 +685,7 @@ bool Renderer::loadCoverImage(int slot, const std::string& path) {
 
 void Renderer::addImage(int layer, Rect rect, int slot, float radius, float reveal, float alpha) {
     if (layer < 0 || layer >= kLayers || !hasCoverImage(slot)) return;
+    alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 3;
     a.rect = rect;
@@ -616,6 +699,7 @@ void Renderer::addImage(int layer, Rect rect, int slot, float radius, float reve
 void Renderer::addFill(int layer, Rect rect, float radius, float fraction, Col top, Col bottom,
                        float alpha) {
     if (layer < 0 || layer >= kLayers) return;
+    alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 4;
     a.rect = rect;
@@ -629,6 +713,7 @@ void Renderer::addFill(int layer, Rect rect, float radius, float fraction, Col t
 
 void Renderer::addIcon(int layer, Rect rect, int slot, Col tint, float alpha) {
     if (layer < 0 || layer >= kLayers || !hasCoverImage(slot)) return;
+    alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 3;
     a.rect = rect;
@@ -887,6 +972,19 @@ bool Renderer::end() {
     UINT strideS = sizeof(ShapeVertex), offsetS = 0;
     UINT strideG = sizeof(GlyphVertex), offsetG = 0;
     for (int l = 0; l < kLayers; ++l) {
+        if (layerClipOn_[l]) {
+            D3D11_RECT sc;
+            sc.left = std::clamp(static_cast<int>(std::floor(layerClip_[l].x)), 0, width_);
+            sc.top = std::clamp(static_cast<int>(std::floor(layerClip_[l].y)), 0, height_);
+            sc.right = std::clamp(static_cast<int>(std::ceil(layerClip_[l].x + layerClip_[l].w)),
+                                  0, width_);
+            sc.bottom = std::clamp(static_cast<int>(std::ceil(layerClip_[l].y + layerClip_[l].h)),
+                                   0, height_);
+            context_->RSSetState(rasterClip_);
+            context_->RSSetScissorRects(1, &sc);
+        } else {
+            context_->RSSetState(raster_);
+        }
         if (shapeCount_[l] > 0) {
             context_->IASetInputLayout(layoutShape_);
             context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

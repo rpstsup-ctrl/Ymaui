@@ -364,17 +364,18 @@ float4 main(In i) : SV_TARGET {
     float m3 = sampleMaskPx(p - float2(10.0, 11.0));
     float m2 = sampleMaskPx(p - float2(6.5, 7.5));
     float m1 = sampleMaskPx(p - float2(3.0, 4.0));
-    if (m3 > 0.01) comp(acc, m3 * 0.82, float3(0.25, 0.04, 0.18));
-    if (m2 > 0.01) comp(acc, m2 * 0.9, float3(0.46, 0.07, 0.30));
-    if (m1 > 0.01) comp(acc, m1 * 0.95, float3(0.76, 0.13, 0.44));
+    if (m3 > 0.01) comp(acc, m3 * 0.82, saturate(uPal2.rgb));
+    if (m2 > 0.01) comp(acc, m2 * 0.9, saturate(uPal1.rgb * 1.45));
+    if (m1 > 0.01) comp(acc, m1 * 0.95, saturate(uPal0.rgb * 1.55));
 
     float m = sampleMaskPx(p);
     if (m > 0.004) {
         float sweep = fmod(t * 92.0, R.x + 260.0) - 130.0;
         float hl = smoothstep(110.0, 0.0, abs(p.x - sweep));
-        float3 col = lerp(float3(1.0, 0.96, 0.93), float3(1.0, 0.995, 0.97),
-                          saturate(1.0 - p.y / R.y));
-        col = lerp(col, float3(1.0, 0.985, 0.76), hl * 0.78) * (1.0 + 0.055 * hl);
+        float3 topCol = lerp(saturate(uPal0.rgb * 1.85), float3(1.0, 1.0, 1.0), 0.28);
+        float3 bottomCol = lerp(saturate(uPal1.rgb * 2.1), float3(1.0, 1.0, 1.0), 0.36);
+        float3 col = lerp(bottomCol, topCol, saturate(1.0 - p.y / R.y));
+        col = lerp(col, float3(1.0, 0.995, 0.92), hl * 0.35) * (1.0 + 0.055 * hl);
         comp(acc, m, col);
     }
     return acc * alpha;

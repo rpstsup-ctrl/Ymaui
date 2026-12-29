@@ -95,6 +95,13 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (GetCapture() == hwnd) ReleaseCapture();
             return 0;
         }
+        case WM_RBUTTONUP: {
+            if (!rt || !rt->initOk) return 0;
+            const int x = static_cast<short>(LOWORD(lp));
+            const int y = static_cast<short>(HIWORD(lp));
+            rt->app.contextMenuAt(x, y);
+            return 0;
+        }
         case WM_MOUSEWHEEL: {
             if (!rt || !rt->initOk) return 0;
             rt->app.mouseWheel(GET_WHEEL_DELTA_WPARAM(wp));
@@ -236,7 +243,6 @@ int runApp(HINSTANCE instance) {
     if (FAILED(DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark)))) {
         DwmSetWindowAttribute(hwnd, 19, &dark, sizeof(dark));
     }
-
     static Runtime rt;
     g_rt = &rt;
     rt.hwnd = hwnd;

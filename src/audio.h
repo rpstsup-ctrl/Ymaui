@@ -122,3 +122,8 @@ bool yandexDeletePlaylist(const std::string& token, const std::string& uid, int 
                           std::string& err);
 bool yandexSearchTracks(const std::string& token, const std::string& query,
                         std::vector<YandexWaveTrack>& out, std::string& err);
+
+bool ymauiFetchLatestRelease(const std::string& apiUrl, std::string& tag, std::string& zipUrl,
+                             std::string& shaUrl, std::string& err);
+bool ymauiDownloadUpdate(const std::string& zipUrl, const std::string& shaUrl,
+                         const std::string& zipPath, std::string& err);

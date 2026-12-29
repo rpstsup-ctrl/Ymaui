@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,77 @@ std::string countLabel(int n) {
         else if (b >= 2 && b <= 4) word = "трека";
     }
     return std::to_string(n) + " " + word;
+}
+
+constexpr float kWaveSwatchHues[8] = {52.f, 18.f, 330.f, 292.f, 258.f, 220.f, 188.f, 148.f};
+
+bool pinKeyNumber(const std::string& key, long& value) {
+    if (key.size() < 2) return false;
+    char* end = nullptr;
+    value = std::strtol(key.c_str() + 1, &end, 10);
+    return end != key.c_str() + 1 && *end == '\0';
+}
+
+Col hsvColor(float h, float s, float v, float a = 1.f) {
+    h = std::fmod(h, 360.f);
+    if (h < 0.f) h += 360.f;
+    const float c = v * s;
+    const float hp = h / 60.f;
+    const float x = c * (1.f - std::fabs(std::fmod(hp, 2.f) - 1.f));
+    float rr = 0.f, gg = 0.f, bb = 0.f;
+    if (hp < 1.f) rr = c, gg = x;
+    else if (hp < 2.f) rr = x, gg = c;
+    else if (hp < 3.f) gg = c, bb = x;
+    else if (hp < 4.f) gg = x, bb = c;
+    else if (hp < 5.f) rr = x, bb = c;
+    else rr = c, bb = x;
+    const float m = v - c;
+    return Col{rr + m, gg + m, bb + m, a};
+}
+
+void drawWavePresetOrb(Renderer& r, int layer, Rect rect, int colorIndex, float alpha = 1.f) {
+    if (rect.w <= 1.f || rect.h <= 1.f || alpha <= 0.004f) return;
+    const float hue = kWaveSwatchHues[std::clamp(colorIndex, 0, 7)];
+    const float d = std::min(rect.w, rect.h);
+    r.addShape(layer, rect, d * 0.5f, hsvColor(hue, 0.35f, 1.f, alpha),
+               hsvColor(hue, 0.72f, 0.80f, alpha));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.22f, rect.y + rect.h * 0.38f, rect.w * 0.62f,
+                    rect.h * 0.54f},
+               d * 0.27f, hsvColor(hue, 0.78f, 0.58f, 0.14f * alpha),
+               hsvColor(hue, 0.86f, 0.42f, 0.22f * alpha));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.16f, rect.y + rect.h * 0.11f, rect.w * 0.48f,
+                    rect.h * 0.42f},
+               d * 0.21f, hsvColor(hue, 0.18f, 1.f, 0.54f * alpha),
+               hsvColor(hue, 0.28f, 1.f, 0.05f * alpha));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.27f, rect.y + rect.h * 0.18f, rect.w * 0.18f,
+                    rect.h * 0.13f},
+               d * 0.065f, rgba(0xffffff, 0.48f * alpha), rgba(0xffffff, 0.05f * alpha));
+    r.addOutline(layer, rect, d * 0.5f, rgba(0xffffff, 0.18f * alpha), 1.f);
+}
+
+void drawMoodOrb(Renderer& r, int layer, Rect rect, int moodIndex, float opacity = 1.f) {
+    if (rect.w <= 1.f || rect.h <= 1.f || opacity <= 0.004f) return;
+    const Palette& p = moodPalette(std::clamp(moodIndex, 0, 3));
+    const float d = std::min(rect.w, rect.h);
+    r.addShape(layer, rect, d * 0.5f, alpha(p.hi, opacity), alpha(p.lo, opacity), 1.1f,
+               rgba(0xffffff, 0.16f * opacity));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.22f, rect.y + rect.h * 0.38f, rect.w * 0.62f,
+                    rect.h * 0.54f},
+               d * 0.27f, alpha(p.mid, 0.16f * opacity), alpha(p.lo, 0.26f * opacity));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.16f, rect.y + rect.h * 0.11f, rect.w * 0.48f,
+                    rect.h * 0.42f},
+               d * 0.21f, alpha(mixc(p.hi, rgba(0xffffff), 0.40f), 0.55f * opacity),
+               alpha(p.hi, 0.04f * opacity));
+    r.addShape(layer,
+               Rect{rect.x + rect.w * 0.27f, rect.y + rect.h * 0.18f, rect.w * 0.18f,
+                    rect.h * 0.13f},
+               d * 0.065f, rgba(0xffffff, 0.46f * opacity), rgba(0xffffff, 0.04f * opacity));
+    r.addOutline(layer, rect, d * 0.5f, rgba(0xffffff, 0.18f * opacity), 1.f);
 }
 
 }  // namespace
@@ -141,17 +213,23 @@ void App::drawSidebarBg(Renderer& r) {
 
 void App::drawSidebarContent(Renderer& r, int layer) {
     const float sw = sidebarW();
-    // Project wordmark: custom yellow lettering in the Yandex display face.
+    // Project logo: the yellow nav-vibe mark followed by lowercase lettering.
     if (r.hasCoverImage(ICON_BRAND)) {
-        r.addImage(layer, Rect{4.f, 22.f, 171.f, 48.f}, ICON_BRAND, 0.f, 1.f, 1.f);
+        r.addImage(layer, Rect{8.f, 18.f, 210.f, 56.f}, ICON_BRAND, 0.f, 1.f, 1.f);
     } else {
-        r.addText(layer, 22.f, 26.f, "Ymaui", 28.f, rgba(0xffe500), 0, 1.f, true);
+        const bool hasMark =
+            drawIcon(r, layer, ICON_NAV_VIBE, Rect{10.f, 29.f, 34.f, 34.f}, rgba(0xffe500));
+        r.addText(layer, hasMark ? 52.f : 22.f, 26.f, "ymaui", 28.f, rgba(0xffe500), 0, 1.f,
+                  true);
     }
 
     // Sidebar track search sits above the navigation sections.
     {
         const Rect sb{16.f, 80.f, sw - 32.f, 38.f};
         const bool focused = waveSearchFocused_;
+        const bool clearing =
+            waveQuery_.empty() && !searchDismissQuery_.empty() && searchAnim_ > 0.004f;
+        const float searchFade = easeOutCubic(clampf(searchAnim_, 0.f, 1.f));
         r.addShape(layer, sb, 19.f, rgba(0x1b1b1e, 0.96f), rgba(0x141416, 0.96f), 1.1f,
                    focused ? rgba(0xffe500, 0.44f) : rgba(0xc6c2c0, 0.14f));
         drawSearchIcon(r, layer, sb.x + 20.f, sb.cy(),
@@ -164,20 +242,31 @@ void App::drawSidebarContent(Renderer& r, int layer) {
             r.addText(layer, tx, sb.y + 11.f, r.fitText(waveQuery_, 13.f, maxText), 13.f,
                       rgba(0xf2eff0));
         }
+        if (clearing) {
+            r.addText(layer, tx, sb.y + 11.f,
+                      r.fitText(searchDismissQuery_, 13.f, maxText), 13.f, rgba(0xf2eff0),
+                      0, searchFade);
+        }
         if (focused && std::fmod(now_, 1.1) < 0.55) {
             const std::string shown = waveQuery_.empty() ? "" : r.fitText(waveQuery_, 13.f, maxText);
             r.addBox(layer, Rect{tx + r.textWidth(shown, 13.f) + 2.f, sb.y + 10.f, 1.5f, 18.f},
                      rgba(0xffe500));
         }
         addRegion(RID_WAVE_SEARCH, sb, CUR_IBEAM);
-        if (!waveQuery_.empty()) {
-            const Rect cb{sb.right() - 29.f, sb.y + 7.f, 24.f, 24.f};
-            r.addShape(layer, cb, 12.f, rgba(0x303034), rgba(0x28282c));
+        if (!waveQuery_.empty() || clearing) {
+            const float xvis = searchFade;
+            const float size = 24.f * (0.64f + 0.36f * xvis);
+            const Rect cb{sb.right() - 29.f + (24.f - size) * 0.5f,
+                          sb.y + 7.f + (24.f - size) * 0.5f, size, size};
+            r.addShape(layer, cb, size * 0.5f, rgba(0x303034, xvis), rgba(0x28282c, xvis));
             if (!drawIcon(r, layer, ICON_CLOSE,
-                          Rect{cb.cx() - 6.f, cb.cy() - 6.f, 12.f, 12.f}, rgba(0xe6e2de))) {
-                drawCentered(r, layer, cb.cx(), cb.cy(), "x", 11.5f, rgba(0xe6e2de));
+                          Rect{cb.cx() - 6.f, cb.cy() - 6.f, 12.f, 12.f},
+                          rgba(0xe6e2de, xvis))) {
+                drawCentered(r, layer, cb.cx(), cb.cy(), "x", 11.5f, rgba(0xe6e2de, xvis));
             }
-            addRegion(RID_WAVE_SEARCH_CLEAR, expanded(cb, 4.f), CUR_HAND);
+            if (!waveQuery_.empty()) {
+                addRegion(RID_WAVE_SEARCH_CLEAR, expanded(cb, 4.f), CUR_HAND);
+            }
         }
     }
 
@@ -229,6 +318,281 @@ void App::drawSidebarContent(Renderer& r, int layer) {
 
 }
 
+void App::drawSidebarPins(Renderer& r) {
+    const float sw = sidebarW();
+    struct PinRow {
+        int kind = 0;  // 0 = playlist, 1 = wave preset, 2 = track, 3 = liked
+        int pinPos = 0;
+        int target = 0;
+        std::string key;
+    };
+    pinnedOpenRegionKeys_.clear();
+    syncPinnedOrder();
+    std::vector<PinRow> rows;
+    std::unordered_map<int, int> playlistPositions;
+    for (int i = 0; i < static_cast<int>(pinnedPlaylistKinds_.size()); ++i) {
+        playlistPositions.emplace(pinnedPlaylistKinds_[i], i);
+    }
+    std::unordered_map<int, int> waveIndexById;
+    for (int i = 0; i < static_cast<int>(wavePresets_.size()); ++i) {
+        waveIndexById.emplace(wavePresets_[i].id, i);
+    }
+    std::unordered_map<std::string, int> trackPositions;
+    for (int i = 0; i < static_cast<int>(pinnedTracks_.size()); ++i) {
+        trackPositions.emplace(pinnedTracks_[i].yandexId, i);
+    }
+    for (const auto& key : pinnedOrder_) {
+        if (key == "L") {
+            if (likedPinned_) rows.push_back({3, 0, 0, key});
+            continue;
+        }
+        if (key.size() < 2) continue;
+        if (key[0] == 'P') {
+            if (!accountLibraryLoaded_) continue;
+            long kind = 0;
+            if (!pinKeyNumber(key, kind)) continue;
+            const auto pos = playlistPositions.find(static_cast<int>(kind));
+            if (pos == playlistPositions.end()) continue;
+            const int index = accountPlaylistIndexForKind(static_cast<int>(kind));
+            if (index >= 0) rows.push_back({0, pos->second, index, key});
+        } else if (key[0] == 'W') {
+            long id = 0;
+            if (!pinKeyNumber(key, id)) continue;
+            const auto it = waveIndexById.find(static_cast<int>(id));
+            if (it == waveIndexById.end() || !wavePresets_[it->second].pinned) continue;
+            rows.push_back({1, it->second, it->second, key});
+        } else if (key[0] == 'T') {
+            const std::string id = key.substr(1);
+            const auto pos = trackPositions.find(id);
+            if (pos == trackPositions.end()) continue;
+            const int index = indexForYandexId(id);
+            if (index >= 0) rows.push_back({2, pos->second, index, key});
+        }
+    }
+    if (rows.empty() && pinnedRowAnim_.empty()) {
+        pinnedMaxScroll_ = 0.f;
+        pinnedListRect_ = Rect{};
+        return;
+    }
+
+    const float headerY = 248.f;
+    const float listTop = headerY + 22.f;
+    const float listBottom = static_cast<float>(height_) - 74.f;
+    const float listH = std::max(0.f, listBottom - listTop);
+    const float rowH = 46.f;
+    const float rowInnerH = 44.f;
+    const float wheelTop = 238.f;
+    pinnedMaxScroll_ = std::max(0.f, static_cast<float>(rows.size()) * rowH - listH);
+    pinnedScroll_ = std::clamp(pinnedScroll_, 0.f, pinnedMaxScroll_);
+    pinnedListRect_ = Rect{8.f, wheelTop, sw - 16.f, std::max(0.f, listBottom - wheelTop)};
+
+    const float ky = 1.f - std::exp(-static_cast<float>(dt_) * 13.f);
+    const float ka = 1.f - std::exp(-static_cast<float>(dt_) * 15.f);
+    auto fillRow = [&](PinnedRowAnim& anim, int kind, int target, int pinPos) {
+        anim.kind = kind;
+        anim.target = target;
+        anim.pinPos = pinPos;
+        if (kind == 0) {
+            if (target >= 0 && target < static_cast<int>(accountPlaylists_.size())) {
+                anim.title = accountPlaylists_[target].title;
+                anim.subtitle = "Плейлист";
+            }
+            anim.waveColor = -1;
+        } else if (kind == 1) {
+            if (target >= 0 && target < static_cast<int>(wavePresets_.size())) {
+                anim.title = wavePresets_[target].title;
+                anim.subtitle = "Моя волна";
+                anim.waveColor = wavePresets_[target].color;
+            }
+        } else if (kind == 3) {
+            anim.title = "Мне нравится";
+            anim.subtitle = "Коллекция";
+            anim.waveColor = -1;
+        } else {
+            if (target >= 0 && target < trackCount()) {
+                const Track& t = track(target);
+                anim.title = t.title;
+                anim.subtitle = t.artist;
+            }
+            anim.waveColor = -1;
+        }
+    };
+
+    std::unordered_set<std::string> currentKeys;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        const PinRow& row = rows[i];
+        const float targetY =
+            listTop + static_cast<float>(i) * rowH - pinnedScroll_;
+        currentKeys.insert(row.key);
+        auto it = pinnedRowAnim_.find(row.key);
+        if (it == pinnedRowAnim_.end()) {
+            PinnedRowAnim anim;
+            const bool entering = pinnedEntering_.erase(row.key) > 0;
+            anim.y = targetY + (entering ? 16.f : 0.f);
+            anim.alpha = entering ? 0.f : 1.f;
+            fillRow(anim, row.kind, row.target, row.pinPos);
+            it = pinnedRowAnim_.emplace(row.key, std::move(anim)).first;
+        } else {
+            pinnedEntering_.erase(row.key);
+            fillRow(it->second, row.kind, row.target, row.pinPos);
+            it->second.removing = false;
+        }
+        PinnedRowAnim& anim = it->second;
+        anim.y += (targetY - anim.y) * ky;
+        anim.alpha += (1.f - anim.alpha) * ka;
+        if (anim.alpha > 0.996f) anim.alpha = 1.f;
+    }
+    for (auto it = pinnedRowAnim_.begin(); it != pinnedRowAnim_.end();) {
+        if (!currentKeys.count(it->first)) {
+            it->second.removing = true;
+            it->second.alpha += (0.f - it->second.alpha) * ka;
+            if (it->second.alpha < 0.018f) it = pinnedRowAnim_.erase(it);
+            else ++it;
+        } else {
+            ++it;
+        }
+    }
+    if (rows.empty() && pinnedRowAnim_.empty()) return;
+
+    r.addText(2, 28.f, headerY, "ЗАКРЕПЛЕНО", 10.5f, rgba(0x807c79));
+    if (listH <= 1.f) return;
+    r.setClip(5, Rect{0.f, listTop, sw, listH});
+
+    auto drawRow = [&](const PinnedRowAnim& anim, bool active, const std::string& key) {
+        if (anim.alpha <= 0.004f) return;
+        if (anim.y + rowH < listTop - 1.f || anim.y > listBottom + 1.f) return;
+        const float ry = anim.y;
+        const float a = anim.alpha;
+        const float rowX = 16.f;
+        const float rowW = sw - 32.f;
+        const Rect row{rowX, ry, rowW, rowInnerH};
+        const int openRid =
+            anim.kind == 3
+                ? RID_PINNED_LIKED
+                : (anim.kind == 0 ? RID_PINNED_PLAYLIST_BASE
+                                  : anim.kind == 1 ? RID_PINNED_WAVE_BASE : RID_PINNED_TRACK_BASE) +
+                      anim.pinPos;
+        const int unpinRid =
+            anim.kind == 3
+                ? RID_PINNED_UNPIN_LIKED
+                : (anim.kind == 0 ? RID_PINNED_UNPIN_PLAYLIST_BASE
+                                  : anim.kind == 1 ? RID_PINNED_UNPIN_WAVE_BASE
+                                                   : RID_PINNED_UNPIN_TRACK_BASE) +
+                      anim.pinPos;
+        bool selected = false;
+        if (anim.kind == 0) {
+            selected = screen_ == SCR_PLAYLIST && selectedPlaylist_ == anim.target;
+        } else if (anim.kind == 1) {
+            if (anim.target >= 0 && anim.target < static_cast<int>(wavePresets_.size())) {
+                const Prefs& p = wavePresets_[anim.target].prefs;
+                selected = screen_ == SCR_WAVE && queueContext_ == 0 && prefs_.act == p.act &&
+                           prefs_.chr == p.chr && prefs_.mood == p.mood && prefs_.lang == p.lang;
+            }
+        } else if (anim.kind == 3) {
+            selected = screen_ == SCR_LIKED || queueContext_ == 2;
+        } else {
+            selected = queueContext_ == 5 && current_ == anim.target;
+        }
+        const float hover = active ? hoverAmt(openRid) : 0.f;
+        const bool dragging = active && !key.empty() && key == pinDragKey_;
+        if (dragging) {
+            r.addShape(5, row, 12.f, rgba(0xffffff, 0.08f * a), rgba(0xffffff, 0.045f * a), 1.f,
+                       rgba(0xffe500, 0.32f * a));
+        } else if (selected) {
+            r.addShape(5, row, 12.f, rgba(0x1b1b1e, a), rgba(0x1b1b1e, a));
+        } else if (hover > 0.01f) {
+            r.addShape(5, row, 12.f, rgba(0xffffff, 0.045f * hover * a),
+                       rgba(0xffffff, 0.025f * hover * a));
+        }
+        const Rect cov{row.x + 28.f, ry + 6.f, 32.f, 32.f};
+        if (anim.kind == 3) {
+            if (r.hasCoverImage(likedSlot())) {
+                r.addImage(5, cov, likedSlot(), 8.f, 1.f, a);
+            } else {
+                r.artCover(5, cov, ART_HEART, likedPalette(), now_, 8.f, 1.f, a, 0.7f);
+            }
+        } else if (anim.kind == 0) {
+            const bool valid = anim.target >= 0 &&
+                               anim.target < static_cast<int>(accountPlaylists_.size());
+            if (valid) ensurePlaylistCover(anim.target);
+            if (valid && r.hasCoverImage(kPlaylistCoverBase + anim.target)) {
+                r.addImage(5, cov, kPlaylistCoverBase + anim.target, 8.f, 1.f, a);
+            } else {
+                r.artCover(5, cov, ART_BARS,
+                           Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
+                                   rgba(0x101024)},
+                           now_, 8.f, 1.f, a,
+                           static_cast<float>(std::max(0, anim.target)) * 0.5f);
+            }
+        } else if (anim.kind == 1) {
+            drawWavePresetOrb(r, 5, cov, anim.waveColor, a);
+        } else {
+            const bool valid = anim.target >= 0 && anim.target < trackCount();
+            if (valid) ensureCover(anim.target);
+            if (valid && r.hasCoverImage(anim.target)) {
+                r.addImage(5, cov, anim.target, 8.f, 1.f, a);
+            } else if (valid) {
+                const Track& tr = track(anim.target);
+                r.artCover(5, cov, tr.art, tr.pal, now_, 8.f, 1.f, a, 0.6f);
+            } else {
+                r.artCover(5, cov, ART_BARS,
+                           Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
+                                   rgba(0x101024)},
+                           now_, 8.f, 1.f, a, 0.f);
+            }
+        }
+        const Rect pinBtn{row.x + 2.f, ry + 8.f, 24.f, 28.f};
+        const float pinHover = active ? hoverAmt(unpinRid) : 0.f;
+        if (pinHover > 0.01f) {
+            r.addShape(5, pinBtn, 8.f, rgba(0xffffff, 0.07f * pinHover * a),
+                       rgba(0xffffff, 0.03f * pinHover * a));
+        }
+        const Col pinCol =
+            mixc(rgba(0x9a9691), rgba(0xffe500), pinHover);
+        if (!drawIcon(r, 5, ICON_PIN,
+                      Rect{pinBtn.cx() - 8.f, pinBtn.cy() - 8.f, 16.f, 16.f}, pinCol, a)) {
+            drawCentered(r, 5, pinBtn.cx(), pinBtn.cy(), "P", 11.f, pinCol, a);
+        }
+        const float textX = cov.right() + 10.f;
+        const float maxTextW = row.right() - textX - 16.f;
+        const Col titleCol = selected ? rgba(0xffe500) : rgba(0xeae6e1);
+        r.addText(5, textX, ry + 7.f, r.fitText(anim.title, 12.5f, maxTextW), 12.5f, titleCol, 0,
+                  a);
+        r.addText(5, textX, ry + 24.f, r.fitText(anim.subtitle, 10.5f, maxTextW), 10.5f,
+                  rgba(0x878481), 0, a);
+        const float gripA = active ? std::max(hover * 0.45f, dragging ? 0.7f : 0.f) * a : 0.f;
+        if (gripA > 0.01f) {
+            for (int g = 0; g < 3; ++g) {
+                r.addBox(5, Rect{row.right() - 11.f, ry + 18.f + static_cast<float>(g) * 4.f, 6.f,
+                                 1.4f},
+                         rgba(0xffffff, gripA));
+            }
+        }
+        if (active && a > 0.55f) {
+            const float topY = std::max(ry, listTop);
+            const float botY = std::min(ry + rowInnerH, listBottom);
+            if (botY - topY > 4.f) {
+                addRegion(openRid, Rect{row.x, topY, row.w, botY - topY}, CUR_HAND);
+                pinnedOpenRegionKeys_[openRid] = key;
+                const float pinTop = std::max(pinBtn.y, listTop);
+                const float pinBot = std::min(pinBtn.bottom(), listBottom);
+                if (pinBot - pinTop > 4.f) {
+                    addRegion(unpinRid, Rect{pinBtn.x, pinTop, pinBtn.w, pinBot - pinTop},
+                              CUR_HAND);
+                }
+            }
+        }
+    };
+
+    for (const auto& kv : pinnedRowAnim_) {
+        if (kv.second.removing) drawRow(kv.second, false, std::string());
+    }
+    for (const PinRow& row : rows) {
+        auto it = pinnedRowAnim_.find(row.key);
+        if (it != pinnedRowAnim_.end()) drawRow(it->second, true, row.key);
+    }
+}
+
 void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     if (alpha <= 0.006f) return;
     const float fs = 18.5f;
@@ -241,13 +605,17 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     const bool active = hasWaveSource();
 
     const bool queueSource =
-        active && (queueContext_ == 2 || queueContext_ == 3 || queueContext_ == 4);
+        active && (queueContext_ == 2 || queueContext_ == 3 || queueContext_ == 4 ||
+                   queueContext_ == 5);
     if (!active) {
         lines = wavePillCacheLines_;
         imageSlot = wavePillCacheSlot_;
     } else if (queueSource) {
         std::string label = "Сейчас из «Мне нравится»";
-        if (queueContext_ == 4) {
+        if (queueContext_ == 5) {
+            label = "Сейчас из закреплённого";
+            imageSlot = current_;
+        } else if (queueContext_ == 4) {
             label = "Сейчас из поиска";
             imageSlot = current_;
         } else if (queueContext_ == 3) {
@@ -418,7 +786,8 @@ void App::drawWave(Renderer& r) {
     if (titleAlpha > 0.006f) {
         r.updateTitleMask(static_cast<int>(std::lround(titleRect.w)),
                           static_cast<int>(std::lround(titleRect.h)));
-        r.artTitle(1, titleRect, now_, titleAlpha, pulseValue(now_, titlePulseAt_, 0.55f));
+        r.artTitle(1, titleRect, now_, titleAlpha, pulseValue(now_, titlePulseAt_, 0.55f),
+                   auraPal_);
     }
     if (wavePillAnim_ > 0.006f) drawWaveSourcePill(r, cx, wavePillAnim_);
 
@@ -664,7 +1033,8 @@ void App::drawCollection(Renderer& r) {
     drawPageTitle(r, 1, titleX, top, "Плейлисты", titleSize, contentW - 42.f);
 
     const auto& playlists = playlistsNow();
-    const int tabCount = static_cast<int>(playlists.size()) + 1;
+    const int tabCount =
+        static_cast<int>(playlists.size()) + static_cast<int>(wavePresets_.size()) + 1;
     const std::string tab = "Вы собрали · " + std::to_string(tabCount);
     const float tabFont = 14.5f;
     const float tabH = 38.f;
@@ -684,9 +1054,10 @@ void App::drawCollection(Renderer& r) {
     const float rowH = cardW + titleGap + titleSizeCard * 1.35f + 18.f;
     const float gridTop = tabRect.bottom() + 26.f;
 
-    auto drawTileTitle = [&](float tx, float ty, const std::string& title, bool hovered) {
+    auto drawTileTitle = [&](float tx, float ty, const std::string& title, bool hovered,
+                             float opacity = 1.f) {
         const Col col = hovered ? rgba(0xffffff) : rgba(0xe6e2de);
-        r.addText(1, tx, ty, r.fitText(title, titleSizeCard, cardW), titleSizeCard, col);
+        r.addText(1, tx, ty, r.fitText(title, titleSizeCard, cardW), titleSizeCard, col, 0, opacity);
     };
     auto drawAddTile = [&](const Rect& cover) {
         const float h = std::max(hoverAmt(RID_NEW_PLAYLIST), 0.f);
@@ -707,36 +1078,11 @@ void App::drawCollection(Renderer& r) {
         const float ty = gridTop + static_cast<float>(row) * rowH;
         const Rect cover{tx, ty, cardW, cardW};
         drawAddTile(cover);
-        drawTileTitle(tx, cover.bottom() + titleGap, "Новый плейлист",
+        drawTileTitle(tx, cover.bottom() + titleGap, "Добавить",
                       hoverAmt(RID_NEW_PLAYLIST) > 0.f);
         ++cell;
     }
-    for (int i = 0; i < static_cast<int>(playlists.size()); ++i) {
-        const int col = cell % cols;
-        const int row = cell / cols;
-        const float tx = x + static_cast<float>(col) * (cardW + gap);
-        const float ty = gridTop + static_cast<float>(row) * rowH;
-        const Rect cover{tx, ty, cardW, cardW};
-        const int rid = RID_OPEN_PLAYLIST_BASE + i;
-        const float h = hoverAmt(rid);
-        if (accountLibraryLoaded_) ensurePlaylistCover(i);
-        const bool coverReady =
-            accountLibraryLoaded_
-                ? (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i])
-                : r.hasCoverImage(kPlaylistCoverBase + i);
-        if (coverReady) {
-            r.addImage(1, cover, kPlaylistCoverBase + i, 12.f, 1.f, 1.f);
-        } else {
-            r.artCover(1, cover, ART_BARS,
-                       Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8), rgba(0x101024)},
-                       now_, 12.f, 1.f, 1.f, static_cast<float>(i) * 0.5f);
-        }
-        if (h > 0.02f) r.addShape(1, cover, 12.f, rgba(0x000000, 0.08f * h), rgba(0x000000, 0.08f * h));
-        drawTileTitle(tx, cover.bottom() + titleGap, playlists[i].title, h > 0.02f);
-        addRegion(rid, cover, CUR_HAND);
-        ++cell;
-    }
-    // Last tile: liked songs.
+    // Collection of liked songs goes right after "Add".
     {
         const int col = cell % cols;
         const int row = cell / cols;
@@ -754,7 +1100,54 @@ void App::drawCollection(Renderer& r) {
         addRegion(RID_OPEN_LIKED, cover, CUR_HAND);
         ++cell;
     }
-
+    for (int i = 0; i < static_cast<int>(playlists.size()); ++i) {
+        const int col = cell % cols;
+        const int row = cell / cols;
+        const float tx = x + static_cast<float>(col) * (cardW + gap);
+        const float ty = gridTop + static_cast<float>(row) * rowH;
+        const Rect cover{tx, ty, cardW, cardW};
+        const int rid = RID_OPEN_PLAYLIST_BASE + i;
+        const float removal = removalProgress(1, playlists[i].kind);
+        const float eased = removal * removal * (3.f - 2.f * removal);
+        const float fade = 1.f - eased;
+        const float h = removal > 0.f ? 0.f : hoverAmt(rid);
+        if (accountLibraryLoaded_) ensurePlaylistCover(i);
+        const bool coverReady =
+            accountLibraryLoaded_
+                ? (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i])
+                : r.hasCoverImage(kPlaylistCoverBase + i);
+        const float shrink = cardW * 0.03f * eased;
+        const Rect shownCover{tx + shrink, ty + shrink, cardW - 2.f * shrink, cardW - 2.f * shrink};
+        if (coverReady) {
+            r.addImage(1, shownCover, kPlaylistCoverBase + i, 12.f, 1.f, fade);
+        } else {
+            r.artCover(1, shownCover, ART_BARS,
+                       Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8), rgba(0x101024)},
+                       now_, 12.f, 1.f, fade, static_cast<float>(i) * 0.5f);
+        }
+        if (h > 0.02f) r.addShape(1, cover, 12.f, rgba(0x000000, 0.08f * h), rgba(0x000000, 0.08f * h));
+        drawTileTitle(tx, cover.bottom() + titleGap, playlists[i].title, h > 0.02f, fade);
+        if (removal <= 0.f) addRegion(rid, cover, CUR_HAND);
+        ++cell;
+    }
+    for (int i = 0; i < static_cast<int>(wavePresets_.size()); ++i) {
+        const int col = cell % cols;
+        const int row = cell / cols;
+        const float tx = x + static_cast<float>(col) * (cardW + gap);
+        const float ty = gridTop + static_cast<float>(row) * rowH;
+        const int rid = RID_OPEN_WAVE_PRESET_BASE + i;
+        const float removal = removalProgress(0, wavePresets_[i].id);
+        const float eased = removal * removal * (3.f - 2.f * removal);
+        const float fade = 1.f - eased;
+        const float h = removal > 0.f ? 0.f : hoverAmt(rid);
+        const float diameter = cardW * (1.f + 0.018f * h) * (1.f - 0.06f * eased);
+        const float inset = (cardW - diameter) * 0.5f;
+        drawWavePresetOrb(r, 1, Rect{tx + inset, ty + inset, diameter, diameter},
+                          wavePresets_[i].color, fade);
+        drawTileTitle(tx, ty + cardW + titleGap, wavePresets_[i].title, h > 0.02f, fade);
+        if (removal <= 0.f) addRegion(rid, Rect{tx, ty, cardW, cardW}, CUR_HAND);
+        ++cell;
+    }
     const int rows = (cell + cols - 1) / cols;
     maxScroll_ = std::max(0.f, gridTop + scrollY() + static_cast<float>(rows) * rowH -
                                     static_cast<float>(height_) + 92.f);
@@ -1207,6 +1600,47 @@ void App::drawMiniPlayer(Renderer& r) {
     addRegion(RID_MINI_LIKE, likeR, CUR_HAND);
 }
 
+bool App::updateButtonVisible() const {
+    if (updatePhase_ != UPDATE_AVAILABLE && updatePhase_ != UPDATE_DOWNLOADING &&
+        updatePhase_ != UPDATE_INSTALLING) {
+        return false;
+    }
+    if (introActive_ || authOverlay_ || settingsOpen_ || settingsAnim_ > 0.004f ||
+        addDialogMode_ != 0 || trackMenuIndex_ >= 0 || newPlaylistOpen_ ||
+        playlistMenuPage_ >= 0 || waveRenameOpen_ || contextMenuKind_ != 0 || volumeOpen_ ||
+        likedMenuOpen_) {
+        return false;
+    }
+    return true;
+}
+
+void App::drawUpdateButton(Renderer& r) {
+    if (!updateButtonVisible()) return;
+    const float W = static_cast<float>(width_);
+    const float H = static_cast<float>(height_);
+    const float bh = 42.f;
+    const float bw = std::min(142.f, std::max(92.f, W - sidebarW() - 36.f));
+    const float bottom = screen_ == SCR_WAVE ? H - 24.f : H - 74.f - 16.f;
+    const Rect rect{W - 24.f - bw, bottom - bh, bw, bh};
+    const bool busy = updatePhase_ != UPDATE_AVAILABLE;
+    const float hover = busy ? 0.f : hoverAmt(RID_UPDATE_BUTTON);
+    const float press = pressedId_ == RID_UPDATE_BUTTON ? 0.86f : 1.f;
+    r.addShape(2, Rect{rect.x + 1.f, rect.y + 5.f, rect.w, rect.h}, bh * 0.5f,
+               rgba(0x000000, 0.34f), rgba(0x000000, 0.34f));
+    Col top = busy ? rgba(0x2a2a2f) : brighten(mixc(rgba(0xffef2b), rgba(0xffff72), hover), press);
+    Col bottomCol =
+        busy ? rgba(0x1e1e22) : brighten(mixc(rgba(0xf4d600), rgba(0xffe73e), hover), press);
+    r.addShape(2, rect, bh * 0.5f, top, bottomCol, 1.f,
+               busy ? rgba(0xffffff, 0.12f) : rgba(0xffffff, 0.32f));
+    const std::string label = updatePhase_ == UPDATE_AVAILABLE
+                                  ? "Обновить"
+                                  : updatePhase_ == UPDATE_DOWNLOADING ? "Загрузка…"
+                                                                        : "Перезапуск…";
+    const Col ink = busy ? rgba(0xf1eef0) : rgba(0x0b0b0c);
+    drawCentered(r, 2, rect.cx(), rect.cy(), r.fitText(label, 13.8f, rect.w - 24.f), 13.8f, ink);
+    addRegion(RID_UPDATE_BUTTON, rect, busy ? CUR_ARROW : CUR_HAND);
+}
+
 void App::drawVolumePopover(Renderer& r) {
     if (!volumeOpen_ || screen_ != SCR_WAVE) return;
     addRegion(RID_VOL_DISMISS, Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)},
@@ -1417,7 +1851,7 @@ void App::drawSettings(Renderer& r) {
                                      (ro - 2.3f) * 2.f},
                              rgba(0x18181b), ro - 2.3f);
                 }
-                r.artOrb(6, Rect{ccx - orb * 0.5f, orbY, orb, orb}, oi, now_, 1.f);
+                drawMoodOrb(r, 6, Rect{ccx - orb * 0.5f, orbY, orb, orb}, oi, 1.f);
                 drawCentered(r, 6, ccx, orbY + orb + 14.f, opts[oi], 12.f,
                              isActive ? rgba(0xfff09a) : rgba(0xf0edf0));
                 addRegion(rid, Rect{bx + cellW * static_cast<float>(oi), orbY - 4.f, cellW, orb + 36.f},
@@ -1568,6 +2002,48 @@ void App::drawGeneralSettings(Renderer& r) {
     wideButton("Обновить библиотеку", RID_SETTINGS_REFRESH_LIBRARY, false);
     r.addText(6, bx, y + 4.f, "Новые лайки и плейлисты подтягиваются из аккаунта.", 11.5f,
               rgba(0x7f7b79));
+
+    y += 30.f;
+    r.addText(6, bx, y, "ОБНОВЛЕНИЯ", 11.5f, rgba(0x8f8b88));
+    y += 20.f;
+    if (updatePhase_ == UPDATE_AVAILABLE) {
+        r.addText(6, bx, y, r.fitText("Доступно обновление " + updateTag_, 12.f, bw), 12.f,
+                  rgba(0xffe500));
+        y += 20.f;
+    } else if (updatePhase_ == UPDATE_IDLE && !updateStatus_.empty()) {
+        r.addText(6, bx, y, r.fitText(updateStatus_, 12.f, bw), 12.f, rgba(0x9d9997));
+        y += 20.f;
+    }
+    {
+        const Rect updateRect{bx, y, bw, 40.f};
+        const bool available = updatePhase_ == UPDATE_AVAILABLE;
+        const bool checking = updatePhase_ == UPDATE_CHECKING;
+        const bool busy = updatePhase_ == UPDATE_DOWNLOADING ||
+                          updatePhase_ == UPDATE_INSTALLING;
+        const int rid = available ? RID_UPDATE_BUTTON : RID_SETTINGS_CHECK_UPDATES;
+        const float h = (available || (!checking && !busy)) ? hoverAmt(rid) : 0.f;
+        std::string label = "Проверить обновления";
+        if (available) label = "Обновить";
+        else if (checking) label = "Проверяю обновления…";
+        else if (updatePhase_ == UPDATE_DOWNLOADING) label = "Загрузка обновления…";
+        else if (updatePhase_ == UPDATE_INSTALLING) label = "Перезапуск…";
+        if (available) {
+            r.addShape(6, updateRect, 20.f, mixc(rgba(0xffef2b), rgba(0xffff6a), h),
+                       mixc(rgba(0xf4d600), rgba(0xffe73e), h));
+            drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0x0b0b0c));
+            addRegion(RID_UPDATE_BUTTON, updateRect, CUR_HAND);
+        } else if (checking || busy) {
+            r.addShape(6, updateRect, 20.f, rgba(0x232327), rgba(0x1c1c1f), 1.f,
+                       rgba(0xffffff, 0.08f));
+            drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0x9d9997));
+        } else {
+            r.addShape(6, updateRect, 20.f, mixc(rgba(0x242427), rgba(0x343438), h),
+                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0xf1edf0));
+            addRegion(RID_SETTINGS_CHECK_UPDATES, updateRect, CUR_HAND);
+        }
+    }
+    r.addText(6, bx, H - 32.f, "Версия " + appVersion_, 11.5f, rgba(0x7f7b79));
 }
 
 void App::drawAuth(Renderer& r) {
@@ -1650,13 +2126,13 @@ void App::drawIntro(Renderer& r) {
     const float wordAlpha = fadeOut * wordIn;
     if (wordAlpha > 0.002f) {
         if (r.hasCoverImage(ICON_BRAND_LARGE)) {
-            const float ww = std::min(W * 0.46f, 520.f) * (0.86f + 0.14f * wordEase);
-            const float wh = ww * (144.f / 513.f);
+            const float ww = std::min(W * 0.52f, 600.f) * (0.86f + 0.14f * wordEase);
+            const float wh = ww * (160.f / 600.f);
             r.addImage(9, Rect{(W - ww) * 0.5f, (H - wh) * 0.5f + 10.f * (1.f - wordEase), ww, wh},
                        ICON_BRAND_LARGE, 0.f, 1.f, wordAlpha);
         } else {
             const float fs = std::min(W * 0.105f, 150.f);
-            r.addText(9, W * 0.5f, H * 0.5f - 0.53f * fs + 10.f * (1.f - wordEase), "Ymaui", fs,
+            r.addText(9, W * 0.5f, H * 0.5f - 0.53f * fs + 10.f * (1.f - wordEase), "ymaui", fs,
                       rgba(0xffe500), 1, wordAlpha, true);
         }
     }
@@ -1664,14 +2140,17 @@ void App::drawIntro(Renderer& r) {
 }
 
 void App::drawWaveSearch(Renderer& r) {
-    if (waveQuery_.empty()) return;
+    const bool closing = waveQuery_.empty();
+    const float searchFade = easeOutCubic(clampf(searchAnim_, 0.f, 1.f));
+    if (searchFade <= 0.004f) return;
+    if (closing && searchDismissQuery_.empty()) return;
     const float mainX = sidebarW();
     const float mainW = static_cast<float>(width_) - mainX;
     const float pad = pagePad();
     const float bw = std::min(760.f, mainW - 2.f * pad);
     const float bx = mainX + pad;
-    const float py = 22.f - (1.f - easeOutCubic(searchAnim_)) * 16.f;
-    const auto ids = waveSearchResults();
+    const float py = 22.f - (1.f - searchFade) * 16.f;
+    const std::vector<int> ids = closing ? searchDismissIds_ : waveSearchResults();
     const int n = static_cast<int>(ids.size());
     const int maxRows = 8;
     const int maxScroll = std::max(0, n - maxRows);
@@ -1679,26 +2158,32 @@ void App::drawWaveSearch(Renderer& r) {
     const float rowH = 54.f;
     const int shown = std::min(maxRows, std::max(0, n - waveSearchScroll_));
     const float ph = n == 0 ? 62.f : static_cast<float>(shown) * rowH + 16.f;
+    r.setGlobalAlpha(searchFade);
     r.addShape(3, Rect{bx, py, bw, ph}, 16.f, rgba(0x151518, 0.97f), rgba(0x101013, 0.97f), 1.1f,
                rgba(0xffffff, 0.08f));
     addRegion(RID_TRACK_MENU_BLOCK, Rect{bx, py, bw, ph}, CUR_ARROW);
     const bool pending =
-        !likeToken_.empty() && (waveSearchLoading_ || waveSearchFor_ != waveQuery_);
-    const bool failed = !pending && waveSearchFailed_ && waveSearchFor_ == waveQuery_;
+        !closing && !likeToken_.empty() &&
+        (waveSearchLoading_ || waveSearchFor_ != waveQuery_);
+    const bool failed =
+        !closing && !pending && waveSearchFailed_ && waveSearchFor_ == waveQuery_;
     if (n == 0) {
         const char* msg = pending ? "Ищу по Яндекс Музыке…"
                           : failed ? "Не удалось выполнить поиск"
                                    : "Ничего не найдено";
         r.addText(3, bx + 20.f, py + 21.f, msg, 14.f,
                   pending ? rgba(0xffe500, 0.85f) : rgba(0x989491));
+        r.setGlobalAlpha(1.f);
         return;
     }
+    regionsSuppressed_ = closing;
     for (int j = 0; j < shown; ++j) {
         const int trackIndex = ids[waveSearchScroll_ + j];
         drawTrackRow(r, 3, trackIndex, Rect{bx + 8.f, py + 8.f + static_cast<float>(j) * rowH,
                                            bw - 16.f, 52.f},
                      false);
     }
+    regionsSuppressed_ = false;
     if (pending) {
         const char* msg = "Ищу по Яндекс Музыке…";
         r.addText(3, bx + bw - 14.f - r.textWidth(msg, 10.5f), py - 16.f, msg, 10.5f,
@@ -1716,6 +2201,393 @@ void App::drawWaveSearch(Renderer& r) {
         r.addText(3, bx + bw - 14.f - r.textWidth(msg, 10.5f), py - 16.f, msg, 10.5f,
                   rgba(0x807c79));
     }
+    r.setGlobalAlpha(1.f);
+}
+
+void App::drawAddDialog(Renderer& r) {
+    if (addDialogMode_ == 0) return;
+    const float W = static_cast<float>(width_);
+    const float H = static_cast<float>(height_);
+    const float anim = easeOutCubic(clampf(addDialogAnim_, 0.f, 1.f));
+    if (anim <= 0.003f) return;
+    const int layer = 6;
+    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.66f * anim));
+    addRegion(RID_ADD_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+
+    if (addDialogMode_ == 1) {
+        const float pw = std::min(430.f, W - 40.f);
+        const float ph = 286.f;
+        const float px = (W - pw) * 0.5f;
+        const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
+        r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
+                   rgba(0x000000, 0.38f * anim));
+        r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
+                   rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+        addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
+        r.addText(layer, px + 28.f, py + 26.f, "Добавить", 24.f, rgba(0xffffff), 0, anim);
+        r.addText(layer, px + 28.f, py + 62.f, "Что создать?", 12.5f, rgba(0x9d9997), 0, anim);
+        auto option = [&](float y, const std::string& title, const std::string& sub, int rid) {
+            const Rect row{px + 24.f, y, pw - 48.f, 76.f};
+            const float h = hoverAmt(rid);
+            Col top = mixc(rgba(0x242428), rgba(0x333338), h);
+            Col bot = mixc(rgba(0x1c1c20), rgba(0x2a2a2f), h);
+            top.a = anim;
+            bot.a = anim;
+            r.addShape(layer, row, 18.f, top, bot, 1.f, rgba(0xffffff, 0.08f * anim));
+            r.addText(layer, row.x + 20.f, y + 16.f, title, 17.f, rgba(0xffffff), 0, anim);
+            r.addText(layer, row.x + 20.f, y + 44.f, sub, 12.f, rgba(0x999592), 0, anim);
+            const Rect orbRect{row.right() - 54.f, row.cy() - 15.f, 30.f, 30.f};
+            if (rid == RID_ADD_WAVE) {
+                const float oh = hoverAmt(RID_ADD_COLOR);
+                if (oh > 0.01f) {
+                    r.addOutline(layer, expanded(orbRect, 2.5f), 17.5f,
+                                 rgba(0xffffff, 0.28f * oh * anim), 1.2f);
+                }
+                drawWavePresetOrb(r, layer, orbRect, waveDraftColor_, 0.95f * anim);
+            }
+            addRegion(rid, row, CUR_HAND);
+            if (rid == RID_ADD_WAVE) {
+                addRegion(RID_ADD_COLOR, expanded(orbRect, 4.f), CUR_HAND);
+            }
+        };
+        option(py + 94.f, "Плейлист", "Новый плейлист в Яндекс Музыке", RID_ADD_PLAYLIST);
+        option(py + 180.f, "Волна", "Заготовка с настройками Моей волны", RID_ADD_WAVE);
+        const Rect closeR{px + pw - 46.f, py + 18.f, 30.f, 30.f};
+        const float ch = hoverAmt(RID_ADD_X);
+        if (ch > 0.01f) {
+            r.addShape(layer, closeR, 15.f, rgba(0xffffff, 0.09f * ch * anim),
+                       rgba(0xffffff, 0.04f * ch * anim));
+        }
+        const Col cc = mixc(rgba(0x9c9895), rgba(0xffffff), ch);
+        if (!drawIcon(r, layer, ICON_CLOSE,
+                      Rect{closeR.cx() - 7.f, closeR.cy() - 7.f, 14.f, 14.f}, cc, anim)) {
+            drawCentered(r, layer, closeR.cx(), closeR.cy(), "x", 15.f, cc, anim);
+        }
+        addRegion(RID_ADD_X, closeR, CUR_HAND);
+        return;
+    }
+
+    const auto& groups = waveGroups();
+    const float pw = std::min(680.f, W - 40.f);
+    const float bw = pw - 48.f;
+    const float chipH = 38.f;
+    const float chipGap = 8.f;
+    const float tileH = 90.f;
+    const float tileGap = 12.f;
+    const float orb = 54.f;
+    const float groupGap = 16.f;
+    float groupsH = 0.f;
+    for (int g = 0; g < 4 && g < static_cast<int>(groups.size()); ++g) {
+        groupsH += 22.f;
+        if (g == 1) groupsH += tileH;
+        else if (g == 2) groupsH += 4.f + orb + 22.f;
+        else groupsH += chipH;
+        groupsH += groupGap;
+    }
+    const float ph = 96.f + groupsH + 4.f + 46.f + 24.f;
+    const float px = (W - pw) * 0.5f;
+    const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
+    r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
+               rgba(0x000000, 0.38f * anim));
+    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
+               rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+    addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
+    r.addText(layer, px + 24.f, py + 24.f, "Новая волна", 24.f, rgba(0xffffff), 0, anim);
+    r.addText(layer, px + 24.f, py + 62.f, "Выберите настройки и нажмите «Готово»", 12.5f,
+              rgba(0x9d9997), 0, anim);
+    {
+        const Rect colorOrb{px + pw - 92.f, py + 24.f, 28.f, 28.f};
+        const float oh = hoverAmt(RID_ADD_COLOR);
+        if (oh > 0.01f) {
+            r.addOutline(layer, expanded(colorOrb, 2.5f), 16.5f,
+                         rgba(0xffffff, 0.28f * oh * anim), 1.2f);
+        }
+        drawWavePresetOrb(r, layer, colorOrb, waveDraftColor_, 0.95f * anim);
+        r.addText(layer, colorOrb.x - 8.f - r.textWidth("Цвет", 11.f), py + 31.f, "Цвет", 11.f,
+                  rgba(0x8f8b88), 0, anim);
+        addRegion(RID_ADD_COLOR, expanded(colorOrb, 4.f), CUR_HAND);
+    }
+
+    const float bx = px + 24.f;
+    const float centerX = px + pw * 0.5f;
+    float y = py + 96.f;
+    int active[4] = {waveDraft_.act, waveDraft_.chr, waveDraft_.mood, waveDraft_.lang};
+    for (int g = 0; g < 4 && g < static_cast<int>(groups.size()); ++g) {
+        r.addText(layer, centerX, y, groups[g].title, 12.2f, rgba(0x9a9795), 1, anim);
+        y += 22.f;
+        const auto& opts = groups[g].options;
+        if (g == 0 || g == 3) {
+            float total = 0.f;
+            for (int oi = 0; oi < static_cast<int>(opts.size()); ++oi) {
+                total += r.textWidth(opts[oi], 13.f) + 26.f;
+                if (oi + 1 < static_cast<int>(opts.size())) total += chipGap;
+            }
+            float cx = centerX - total * 0.5f;
+            for (int oi = 0; oi < static_cast<int>(opts.size()); ++oi) {
+                const float w = r.textWidth(opts[oi], 13.f) + 26.f;
+                const Rect chip{cx, y, w, chipH};
+                const int rid = RID_WAVE_OPTION_BASE + g * 8 + oi;
+                const bool isActive = active[g] == oi;
+                const float hov = hoverAmt(rid);
+                const float press = pressedId_ == rid ? 1.f : 0.f;
+                Col bg = isActive ? mixc(rgba(0x2e2b1f), rgba(0x3a3520), hov)
+                                  : mixc(rgba(0x262629), rgba(0x35353a), hov);
+                if (press > 0.f) bg = brighten(bg, 0.86f);
+                bg.a = anim;
+                r.addShape(layer, chip, chipH * 0.5f, bg, bg, isActive ? 1.7f : 0.f,
+                           rgba(0xffe500, anim));
+                drawCentered(r, layer, chip.cx(), chip.cy(), opts[oi], 13.f,
+                             isActive ? rgba(0xfff09a) : rgba(0xf1eef0), anim);
+                addRegion(rid, chip, CUR_HAND);
+                cx += w + chipGap;
+            }
+            y += chipH + groupGap;
+        } else if (g == 1) {
+            const int count = std::min(3, static_cast<int>(opts.size()));
+            const float tileW = std::min(176.f, (bw - 2.f * tileGap) / 3.f);
+            const float total = static_cast<float>(count) * tileW +
+                                static_cast<float>(std::max(0, count - 1)) * tileGap;
+            float tx = centerX - total * 0.5f;
+            for (int oi = 0; oi < count; ++oi) {
+                const Rect tile{tx, y, tileW, tileH};
+                const int rid = RID_WAVE_OPTION_BASE + g * 8 + oi;
+                const bool isActive = active[g] == oi;
+                const float hov = hoverAmt(rid);
+                const float press = pressedId_ == rid ? 1.f : 0.f;
+                Col bg = isActive ? mixc(rgba(0x2c291f), rgba(0x39341f), hov)
+                                  : mixc(rgba(0x242427), rgba(0x303034), hov);
+                if (press > 0.f) bg = brighten(bg, 0.9f);
+                bg.a = anim;
+                r.addShape(layer, tile, 16.f, bg, bg, isActive ? 1.8f : 0.f,
+                           rgba(0xffe500, anim));
+                const Col iconCol =
+                    oi == 0 ? rgba(0xff5f6c) : (oi == 1 ? rgba(0xffd84a) : rgba(0x66e37e));
+                const Rect iconRect{tile.cx() - 16.f, tile.y + 14.f, 32.f, 32.f};
+                bool iconDrawn = false;
+                if (oi == 0) iconDrawn = drawIcon(r, layer, ICON_LIKED, iconRect, iconCol, anim);
+                else if (oi == 1) iconDrawn = drawIcon(r, layer, ICON_NAV_VIBE, iconRect, iconCol, anim);
+                else if (oi == 2) iconDrawn = drawIcon(r, layer, ICON_LIGHTNING, iconRect, iconCol, anim);
+                if (!iconDrawn) {
+                    if (oi == 0) {
+                        drawHeart(r, layer, tile.cx(), tile.y + 30.f, 7.4f, true, iconCol, anim);
+                    } else if (oi == 1) {
+                        drawCentered(r, layer, tile.cx(), tile.y + 30.f, "*", 28.f, iconCol, anim);
+                    } else {
+                        drawCentered(r, layer, tile.cx(), tile.y + 30.f, "/", 28.f, iconCol, anim);
+                    }
+                }
+                drawCentered(r, layer, tile.cx(), tile.y + 70.f, opts[oi], 12.5f,
+                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0), anim);
+                addRegion(rid, tile, CUR_HAND);
+                tx += tileW + tileGap;
+            }
+            y += tileH + groupGap;
+        } else if (g == 2) {
+            const int count = std::min(4, static_cast<int>(opts.size()));
+            const float cellW = std::min(126.f, bw / 4.f);
+            const float total = static_cast<float>(count) * cellW;
+            const float startX = centerX - total * 0.5f;
+            const float orbTop = y + 4.f;
+            for (int oi = 0; oi < count; ++oi) {
+                const float ccx = startX + cellW * (static_cast<float>(oi) + 0.5f);
+                const int rid = RID_WAVE_OPTION_BASE + g * 8 + oi;
+                const bool isActive = active[g] == oi;
+                const float hov = hoverAmt(rid);
+                const float ro = orb * 0.5f + 5.f;
+                if (isActive || hov > 0.02f) {
+                    r.addBox(layer, Rect{ccx - ro, orbTop + orb * 0.5f - ro, ro * 2.f, ro * 2.f},
+                             isActive ? rgba(0xffe500, anim)
+                                      : rgba(0xffffff, 0.22f * hov * anim),
+                             ro);
+                    r.addBox(layer, Rect{ccx - ro + 2.5f, orbTop + orb * 0.5f - ro + 2.5f,
+                                         (ro - 2.5f) * 2.f, (ro - 2.5f) * 2.f},
+                             rgba(0x18181b, anim), ro - 2.5f);
+                }
+                drawMoodOrb(r, layer, Rect{ccx - orb * 0.5f, orbTop, orb, orb}, oi, anim);
+                drawCentered(r, layer, ccx, orbTop + orb + 16.f, opts[oi], 12.f,
+                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0), anim);
+                addRegion(rid, Rect{startX + cellW * static_cast<float>(oi), orbTop - 6.f, cellW,
+                                    orb + 40.f},
+                          CUR_HAND);
+            }
+            y = orbTop + orb + 22.f + groupGap;
+        } else {
+            y += chipH + groupGap;
+        }
+    }
+
+    const float btnY = y + 4.f;
+    const float bwHalf = (bw - 10.f) * 0.5f;
+    const Rect back{bx, btnY, bwHalf, 46.f};
+    const Rect done{bx + bwHalf + 10.f, btnY, bwHalf, 46.f};
+    {
+        const float h = hoverAmt(RID_ADD_BACK);
+        Col t = mixc(rgba(0x242427), rgba(0x343438), h);
+        Col b = mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h);
+        t.a = anim;
+        b.a = anim;
+        r.addShape(layer, back, 23.f, t, b, 1.f, rgba(0xffffff, 0.10f * anim));
+        drawCentered(r, layer, back.cx(), back.cy(), "Назад", 14.f, rgba(0xf1edf0), anim);
+        addRegion(RID_ADD_BACK, back, CUR_HAND);
+    }
+    {
+        const float h = hoverAmt(RID_ADD_DONE);
+        Col t = mixc(rgba(0xffef2b), rgba(0xffff6a), h);
+        Col b = mixc(rgba(0xf4d600), rgba(0xffe73e), h);
+        t.a = anim;
+        b.a = anim;
+        r.addShape(layer, done, 23.f, t, b);
+        drawCentered(r, layer, done.cx(), done.cy(), "Готово", 14.f, rgba(0x0b0b0c, anim));
+        addRegion(RID_ADD_DONE, done, CUR_HAND);
+    }
+
+    const Rect closeR{px + pw - 46.f, py + 18.f, 30.f, 30.f};
+    const float ch = hoverAmt(RID_ADD_X);
+    if (ch > 0.01f) {
+        r.addShape(layer, closeR, 15.f, rgba(0xffffff, 0.09f * ch * anim),
+                   rgba(0xffffff, 0.04f * ch * anim));
+    }
+    const Col cc = mixc(rgba(0x9c9895), rgba(0xffffff), ch);
+    if (!drawIcon(r, layer, ICON_CLOSE,
+                  Rect{closeR.cx() - 7.f, closeR.cy() - 7.f, 14.f, 14.f}, cc, anim)) {
+        drawCentered(r, layer, closeR.cx(), closeR.cy(), "x", 15.f, cc, anim);
+    }
+    addRegion(RID_ADD_X, closeR, CUR_HAND);
+}
+
+void App::drawContextMenu(Renderer& r) {
+    if (contextMenuKind_ == 0) return;
+    struct Item {
+        int rid = 0;
+        std::string label;
+        bool danger = false;
+    };
+    std::vector<Item> items;
+    const int playlistIndex =
+        contextMenuKind_ == 1 ? accountPlaylistIndexForKind(contextMenuPlaylistKind_) : -1;
+    int waveIndex = -1;
+    if (contextMenuKind_ == 2) {
+        for (int i = 0; i < static_cast<int>(wavePresets_.size()); ++i) {
+            if (wavePresets_[i].id == contextMenuWaveId_) {
+                waveIndex = i;
+                break;
+            }
+        }
+    }
+    if (contextMenuKind_ == 1 && playlistIndex >= 0) {
+        const Playlist& pl = accountPlaylists_[playlistIndex];
+        items.push_back({RID_CONTEXT_DELETE, "Удалить плейлист", true});
+        items.push_back({RID_CONTEXT_RENAME, "Переименовать", false});
+        items.push_back({RID_CONTEXT_PIN, isPlaylistPinned(pl.kind) ? "Открепить" : "Закрепить", false});
+    } else if (contextMenuKind_ == 2 && waveIndex >= 0) {
+        const WavePreset& preset = wavePresets_[waveIndex];
+        items.push_back({RID_CONTEXT_DELETE, "Удалить волну", true});
+        items.push_back({RID_CONTEXT_RENAME, "Переименовать", false});
+        items.push_back({RID_CONTEXT_PIN, preset.pinned ? "Открепить" : "Закрепить", false});
+    } else if (contextMenuKind_ == 3) {
+        items.push_back({RID_CONTEXT_PIN, likedPinned_ ? "Открепить" : "Закрепить", false});
+    } else {
+        return;
+    }
+    const float W = static_cast<float>(width_);
+    const float H = static_cast<float>(height_);
+    const float anim = easeOutCubic(clampf(contextMenuAnim_, 0.f, 1.f));
+    if (anim <= 0.003f) return;
+    const int layer = 7;
+    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.38f * anim));
+    addRegion(RID_CONTEXT_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    const float mw = 252.f;
+    const float rowH = 44.f;
+    const float pad = 8.f;
+    const float mh = static_cast<float>(items.size()) * rowH + pad * 2.f;
+    float mx = clampf(contextMenuX_, 8.f, std::max(8.f, W - mw - 8.f));
+    float my = contextMenuY_;
+    if (my + mh > H - 8.f) my = contextMenuY_ - mh;
+    my = clampf(my, 8.f, std::max(8.f, H - mh - 8.f));
+    if (contextMenuOpen_) my += (1.f - anim) * 8.f;
+    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.40f * anim),
+               rgba(0x000000, 0.40f * anim));
+    r.addShape(layer, Rect{mx, my, mw, mh}, 16.f, rgba(0x1c1c20, anim),
+               rgba(0x111114, anim), 1.1f, rgba(0xffffff, 0.10f * anim));
+    addRegion(RID_CONTEXT_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
+    for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+        const Item& item = items[i];
+        const Rect row{mx + 6.f, my + pad + static_cast<float>(i) * rowH, mw - 12.f, rowH};
+        const float hov = hoverAmt(item.rid);
+        if (hov > 0.01f) {
+            r.addShape(layer, row, 10.f, rgba(0xffffff, 0.065f * hov * anim),
+                       rgba(0xffffff, 0.035f * hov * anim));
+        }
+        const Col base = item.danger ? rgba(0xffb0a4) : rgba(0xf1edf0);
+        const Col col = mixc(base, rgba(0xffffff), hov);
+        r.addText(layer, row.x + 12.f, row.y + 13.f, item.label, 13.5f, col, 0, anim);
+        addRegion(item.rid, row, CUR_HAND);
+    }
+}
+
+void App::drawWaveRename(Renderer& r) {
+    if (!waveRenameOpen_) return;
+    const float W = static_cast<float>(width_);
+    const float H = static_cast<float>(height_);
+    const float anim = easeOutCubic(clampf(waveRenameAnim_, 0.f, 1.f));
+    if (anim <= 0.003f) return;
+    const int layer = 7;
+    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
+    addRegion(RID_WAVE_RENAME_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    const float pw = std::min(440.f, W - 40.f);
+    const float ph = 320.f;
+    const float px = (W - pw) * 0.5f;
+    const float py = (H - ph) * 0.5f + (waveRenameClosing_ ? 0.f : (1.f - anim) * 16.f);
+    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
+               rgba(0x000000, 0.38f * anim));
+    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
+               rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+    addRegion(RID_WAVE_RENAME_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
+    const float bx = px + 24.f;
+    const float bw = pw - 48.f;
+    r.addText(layer, bx, py + 18.f, "Переименовать волну", 18.f, rgba(0xffffff), 0, anim);
+    r.addText(layer, bx, py + 48.f,
+              r.fitText("Новое название волны", 12.f, bw), 12.f, rgba(0x989491), 0, anim);
+    const Rect field{bx, py + 88.f, bw, 48.f};
+    const float fh = hoverAmt(RID_WAVE_RENAME_NAME);
+    Col fieldTop = rgba(0x111114, anim);
+    Col fieldBot = rgba(0x0d0d10, anim);
+    Col fieldBorder = mixc(rgba(0x4a4a4e), rgba(0xffe500), 0.35f + 0.45f * fh);
+    fieldBorder.a *= anim;
+    r.addShape(layer, field, 12.f, fieldTop, fieldBot, 1.3f, fieldBorder);
+    const bool empty = waveRenameText_.empty();
+    const std::string shown = r.fitText(waveRenameText_, 15.f, bw - 48.f);
+    r.addText(layer, bx + 14.f, py + 102.f, empty ? "Название волны" : shown, 15.f,
+              empty ? rgba(0x7f7b79) : rgba(0xf2eff0), 0, anim);
+    if (std::fmod(now_, 1.1) < 0.55) {
+        const float cx = bx + 14.f + (empty ? 0.f : r.textWidth(shown, 15.f)) + 2.f;
+        r.addBox(layer, Rect{cx, py + 100.f, 1.5f, 20.f}, rgba(0xffe500, anim));
+    }
+    addRegion(RID_WAVE_RENAME_NAME, field, CUR_IBEAM);
+
+    const float bw2 = (bw - 10.f) * 0.5f;
+    const Rect save{bx, py + 206.f, bw2, 44.f};
+    const Rect back{bx + bw2 + 10.f, py + 206.f, bw2, 44.f};
+    {
+        const float h = hoverAmt(RID_WAVE_RENAME_SAVE);
+        Col top = mixc(rgba(0xffef2b), rgba(0xffff6a), h);
+        Col bot = mixc(rgba(0xf4d600), rgba(0xffe73e), h);
+        top.a = anim;
+        bot.a = anim;
+        r.addShape(layer, save, 22.f, top, bot);
+        drawCentered(r, layer, save.cx(), save.cy(), "Сохранить", 13.5f, rgba(0x0b0b0c), anim);
+        addRegion(RID_WAVE_RENAME_SAVE, save, CUR_HAND);
+    }
+    {
+        const float h = hoverAmt(RID_WAVE_RENAME_BACK);
+        Col top = mixc(rgba(0x242427), rgba(0x343438), h);
+        Col bot = mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h);
+        top.a = anim;
+        bot.a = anim;
+        r.addShape(layer, back, 22.f, top, bot, 1.f, rgba(0xffffff, 0.10f * anim));
+        drawCentered(r, layer, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0), anim);
+        addRegion(RID_WAVE_RENAME_BACK, back, CUR_HAND);
+    }
 }
 
 void App::drawTrackMenu(Renderer& r) {
@@ -1730,12 +2602,13 @@ void App::drawTrackMenu(Renderer& r) {
         accountPlaylists_[selectedPlaylist_].kind > 0;
     r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
     addRegion(RID_TRACK_MENU_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    r.setGlobalAlpha(anim);
     const float pw = std::min(440.f, W - 40.f);
     const float ph = menuPage == 1 ? 600.f
                      : menuPage == 2 ? 320.f
-                                     : (canRemoveFromPlaylist ? 372.f : 330.f);
+                                     : (canRemoveFromPlaylist ? 421.f : 379.f);
     const float px = (W - pw) * 0.5f;
-    const float py = (H - ph) * 0.5f + (1.f - anim) * 16.f;
+    const float py = (H - ph) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
     r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f),
                rgba(0x000000, 0.38f));
     r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
@@ -1765,6 +2638,8 @@ void App::drawTrackMenu(Renderer& r) {
         float y = py + 94.f;
         actionRow(y, "Добавить в плейлист", "В один из ваших плейлистов", RID_TRACK_MENU_ADD_PLAYLIST);
         actionRow(y, "Моя волна по треку", "Новые рекомендации от этого трека", RID_TRACK_MENU_WAVE);
+        actionRow(y, isTrackPinned(t.yandexId) ? "Открепить" : "Закрепить",
+                  "Показывать в боковом меню", RID_TRACK_MENU_PIN);
         const bool disliked = dislikedYandexIds_.count(t.yandexId) != 0;
         actionRow(y, disliked ? "Убрать «не нравится»" : "Не нравится",
                   "Реже показывать похожее в рекомендациях", RID_TRACK_MENU_DISLIKE);
@@ -1849,6 +2724,7 @@ void App::drawTrackMenu(Renderer& r) {
             addRegion(RID_TRACK_MENU_BACK, back, CUR_HAND);
         }
     }
+    r.setGlobalAlpha(1.f);
 }
 
 void App::drawPlaylistMenu(Renderer& r) {
@@ -1862,11 +2738,12 @@ void App::drawPlaylistMenu(Renderer& r) {
     const float anim = easeOutCubic(playlistMenuAnim_);
     r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
     addRegion(RID_PLAYLIST_MENU_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    r.setGlobalAlpha(anim);
     const float pw = std::min(440.f, W - 40.f);
     const float ph =
         playlistMenuPage_ == 0 ? 268.f : (playlistMenuPage_ == 1 ? 320.f : 286.f);
     const float px = (W - pw) * 0.5f;
-    const float py = (H - ph) * 0.5f + (1.f - anim) * 16.f;
+    const float py = (H - ph) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
     r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f),
                rgba(0x000000, 0.38f));
     r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
@@ -1954,6 +2831,7 @@ void App::drawPlaylistMenu(Renderer& r) {
             addRegion(RID_PLAYLIST_MENU_BACK, back, CUR_HAND);
         }
     }
+    r.setGlobalAlpha(1.f);
 }
 
 void App::draw(Renderer& r) {
@@ -1965,7 +2843,11 @@ void App::draw(Renderer& r) {
     r.begin(now_);
     drawSidebarBg(r);
     switch (screen_) {
-        case SCR_WAVE: drawWave(r); break;
+        case SCR_WAVE:
+            r.setGlobalAlpha(pageIntro());
+            drawWave(r);
+            r.setGlobalAlpha(1.f);
+            break;
         case SCR_COLLECTION: drawCollection(r); break;
         case SCR_LIKED: drawLiked(r); break;
         case SCR_PLAYLIST: drawPlaylist(r); break;
@@ -1979,13 +2861,18 @@ void App::draw(Renderer& r) {
         }
     }
     drawSidebarContent(r, 2);
+    drawSidebarPins(r);
     drawWaveSearch(r);
     if (screen_ != SCR_WAVE) drawMiniPlayer(r);
+    drawUpdateButton(r);
     if (screen_ == SCR_WAVE && volumeOpen_) drawVolumePopover(r);
     if (screen_ == SCR_LIKED && likedMenuOpen_) drawLikedMenu(r);
     if (settingsAnim_ > 0.004f) drawSettings(r);
+    if (addDialogMode_ != 0) drawAddDialog(r);
     if (trackMenuIndex_ >= 0 || newPlaylistOpen_) drawTrackMenu(r);
     if (playlistMenuPage_ >= 0) drawPlaylistMenu(r);
+    if (waveRenameOpen_) drawWaveRename(r);
+    if (contextMenuKind_ != 0) drawContextMenu(r);
     if (authOverlay_) drawAuth(r);
     drawToast(r);
     if (introActive_) drawIntro(r);
