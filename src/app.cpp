@@ -248,22 +248,6 @@ void parseVersionInto(const std::string& text, int* out) {
     }
 }
 
-std::string versionRevision(const std::string& text) {
-    size_t i = 0;
-    while (i < text.size() && (text[i] == ' ' || text[i] == '\t')) ++i;
-    if (i < text.size() && (text[i] == 'v' || text[i] == 'V')) ++i;
-    for (int part = 0; part < 3; ++part) {
-        while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '.')) ++i;
-        while (i < text.size() && text[i] >= '0' && text[i] <= '9') ++i;
-    }
-    std::string out;
-    while (i < text.size() && text[i] != '-' && text[i] != '+') {
-        if (text[i] != ' ' && text[i] != '\t' && text[i] != '.') out.push_back(text[i]);
-        ++i;
-    }
-    return out;
-}
-
 int compareVersions(const std::string& left, const std::string& right) {
     int a[3]{};
     int b[3]{};
@@ -278,9 +262,6 @@ int compareVersions(const std::string& left, const std::string& right) {
     const std::string suffixB = cutB == std::string::npos ? std::string() : right.substr(cutB + 1);
     if (suffixA.empty() != suffixB.empty()) return suffixA.empty() ? 1 : -1;
     if (suffixA != suffixB) return suffixA < suffixB ? -1 : 1;
-    const std::string revisionA = versionRevision(left);
-    const std::string revisionB = versionRevision(right);
-    if (revisionA != revisionB) return revisionA < revisionB ? -1 : 1;
     return 0;
 }
 
@@ -421,7 +402,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3re";
+    appVersion_ = "0.3.1";
     {
         std::ifstream versionFile(baseDir_ + "VERSION");
         std::string line;
@@ -5351,9 +5332,6 @@ void App::selfTest(std::string& out) {
           "account library starts empty");
     check(formatTime(154) == "02:34" && formatTime(61) == "01:01", "time formatting");
     check(compareVersions("v0.3.1", "0.3.1-beta.1") > 0 &&
-              compareVersions("v0.3.1re", "0.3.1-beta.1") > 0 &&
-              compareVersions("v0.3re", "0.3") > 0 &&
-              compareVersions("v0.3.1", "0.3re") > 0 &&
               compareVersions("v0.3", "0.3.1-beta.1") < 0 &&
               compareVersions("v0.3.1-beta.2", "0.3.1-beta.1") > 0 &&
               compareVersions("v0.3.1", "0.3.1") == 0,
