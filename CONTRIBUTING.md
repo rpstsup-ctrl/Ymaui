@@ -1,3 +1,5 @@
+<p align="right"><strong>Русский</strong> · <a href="CONTRIBUTING.en.md">English</a></p>
+
 # Участие в разработке
 
 Спасибо за интерес к Ymaui. Проект небольшой, поэтому для заметных изменений

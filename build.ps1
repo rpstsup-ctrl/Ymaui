@@ -73,8 +73,11 @@ if ($Package) {
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'dist\Ymaui.exe') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'dist\assets') -Destination $stage -Recurse
-    foreach ($doc in @('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
-                       'CONTRIBUTING.md', 'SECURITY.md', 'VERSION', 'Install.bat')) {
+    foreach ($doc in @('README.md', 'README.en.md', 'LICENSE',
+                       'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.en.md',
+                       'CHANGELOG.md', 'CHANGELOG.en.md', 'CONTRIBUTING.md',
+                       'CONTRIBUTING.en.md', 'SECURITY.md', 'SECURITY.en.md',
+                       'VERSION', 'Install.bat')) {
         $docPath = Join-Path $root $doc
         if (Test-Path -LiteralPath $docPath) {
             Copy-Item -LiteralPath $docPath -Destination $stage

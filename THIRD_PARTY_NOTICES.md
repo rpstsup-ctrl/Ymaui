@@ -1,3 +1,5 @@
+<p align="right"><strong>Русский</strong> · <a href="THIRD_PARTY_NOTICES.en.md">English</a></p>
+
 # Сторонние материалы
 
 Исходный код Ymaui распространяется по лицензии MIT (см. [LICENSE](LICENSE)).

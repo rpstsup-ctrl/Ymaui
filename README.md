@@ -1,3 +1,5 @@
+<p align="right"><strong>Русский</strong> · <a href="README.en.md">English</a></p>
+
 <p align="center"><img src="assets/icons/app.png" width="112" alt="Ymaui"></p>
 
 # Ymaui
@@ -247,9 +249,10 @@ pip install ziglang==0.17.1
 .\dist\Ymaui.exe --selftest # быстрая проверка без запуска интерфейса
 ```
 
-`-Package` создаёт архив с `Ymaui.exe`, папкой `assets`, `README.md`, `LICENSE`,
-`THIRD_PARTY_NOTICES.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `VERSION`,
-`Install.bat` и `docs/screenshots` для README.
+`-Package` создаёт архив с `Ymaui.exe`, папкой `assets`, `README.md`, `README.en.md`,
+`LICENSE`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_NOTICES.en.md`, `CHANGELOG.md`,
+`CHANGELOG.en.md`, `CONTRIBUTING.md`, `CONTRIBUTING.en.md`, `SECURITY.md`,
+`SECURITY.en.md`, `VERSION`, `Install.bat` и `docs/screenshots` для README.
 Сборка копирует `assets` в `dist\assets` каждый раз заново, поэтому старые файлы не
 накапливаются.
 Ресурсы `src/Ymaui.rc` встраивают в exe иконку приложения и версию 0.3.1
@@ -273,6 +276,7 @@ src/Ymaui.rc         ресурсы exe: иконка приложения и в
 Install.bat          установщик: последний релиз, SHA-256, ярлык в меню «Пуск»
 build.ps1            сборка, упаковка и версия
 README.md            этот файл
+*.en.md              английские версии документации
 CHANGELOG.md         история версий
 docs/screenshots/    скриншоты для README
 VERSION              текущая версия (0.3.1)
