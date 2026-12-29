@@ -28,13 +28,15 @@ $env:ZIG_LOCAL_CACHE_DIR = Join-Path $root '.zig-cache-local'
 
 $sources = @(
     'src/main.cpp', 'src/app.cpp', 'src/app_ui.cpp', 'src/audio.cpp',
-    'src/renderer.cpp', 'src/atlas.cpp', 'src/data.cpp', 'src/stb_image_impl.cpp'
+    'src/renderer.cpp', 'src/atlas.cpp', 'src/data.cpp', 'src/stb_image_impl.cpp',
+    'src/smtc.cpp', 'src/discord_rpc.cpp'
 )
 $flags = @('-std=c++20', '-O2', '-target', 'x86_64-windows-gnu', '-Isrc')
 $libs = @(
     '-ld3d11', '-ldxgi', '-ld3dcompiler_47', '-luser32', '-lgdi32', '-ldwmapi',
     '-lwinhttp', '-lbcrypt', '-lcrypt32', '-lxaudio2_8', '-lmfplat', '-lmfreadwrite',
-    '-lole32', '-lshell32', '-lwinmm'
+    '-lole32', '-lshell32', '-lwinmm',
+    '-lapi-ms-win-core-winrt-l1-1-0', '-lapi-ms-win-core-winrt-string-l1-1-0'
 )
 
 New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist') | Out-Null
@@ -72,7 +74,7 @@ if ($Package) {
     Copy-Item -LiteralPath (Join-Path $root 'dist\Ymaui.exe') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'dist\assets') -Destination $stage -Recurse
     foreach ($doc in @('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
-                       'CONTRIBUTING.md', 'SECURITY.md', 'VERSION')) {
+                       'CONTRIBUTING.md', 'SECURITY.md', 'VERSION', 'Install.bat')) {
         $docPath = Join-Path $root $doc
         if (Test-Path -LiteralPath $docPath) {
             Copy-Item -LiteralPath $docPath -Destination $stage

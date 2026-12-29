@@ -22,6 +22,8 @@ public:
     bool startAt(double seconds);
     void stop();
     void setVolume(float volume);
+    void tickFade(float dt);
+    bool fadeActive() const;
     bool audioAvailable() const;
     std::string token() const;
     void setToken(const std::string& token);
@@ -116,12 +118,22 @@ bool yandexAddTrackToPlaylist(const std::string& token, const std::string& uid, 
 bool yandexRemoveTrackFromPlaylist(const std::string& token, const std::string& uid, int kind,
                                    const std::string& trackId, long long& newRevision,
                                    std::string& err);
+bool yandexMoveTrackInPlaylist(const std::string& token, const std::string& uid, int kind,
+                               long long revision, int fromIndex, int toIndex,
+                               const std::string& trackId, long long& newRevision,
+                               std::string& err);
 bool yandexRenamePlaylist(const std::string& token, const std::string& uid, int kind,
                           const std::string& title, std::string& err);
 bool yandexDeletePlaylist(const std::string& token, const std::string& uid, int kind,
                           std::string& err);
 bool yandexSearchTracks(const std::string& token, const std::string& query,
                         std::vector<YandexWaveTrack>& out, std::string& err);
+bool yandexDeviceCode(const std::string& clientId, std::string& deviceCode,
+                      std::string& userCode, std::string& verificationUrl,
+                      int& interval, int& expiresIn, std::string& err);
+bool yandexDeviceToken(const std::string& clientId, const std::string& clientSecret,
+                       const std::string& deviceCode, std::string& token, bool& pending,
+                       int& interval, std::string& err);
 
 bool ymauiFetchLatestRelease(const std::string& apiUrl, std::string& tag, std::string& zipUrl,
                              std::string& shaUrl, std::string& err);

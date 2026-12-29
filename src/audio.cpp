@@ -21,6 +21,7 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -337,6 +338,7 @@ struct DecodedClip {
     std::vector<uint8_t> pcm;
     WAVEFORMATEX fmt{};
     double duration = 0.0;
+    float gain = 1.f;
 };
 
 bool decodeFile(const std::wstring& file, DecodedClip& out, std::string& err) {
@@ -437,6 +439,31 @@ bool decodeFile(const std::wstring& file, DecodedClip& out, std::string& err) {
         return false;
     }
     out.duration = static_cast<double>(out.pcm.size() / out.fmt.nBlockAlign) / out.fmt.nSamplesPerSec;
+    // Level-match tracks using RMS, capped by peak headroom so normalization never clips.
+    if (out.fmt.wBitsPerSample == 16) {
+        const size_t count = out.pcm.size() / sizeof(int16_t);
+        const int16_t* samples = reinterpret_cast<const int16_t*>(out.pcm.data());
+        double sumSquares = 0.0;
+        double peak = 0.0;
+        for (size_t i = 0; i < count; ++i) {
+            const double value = static_cast<double>(samples[i]) / 32768.0;
+            sumSquares += value * value;
+            peak = std::max(peak, std::fabs(value));
+        }
+        if (count && peak > 0.0005) {
+            const double rms = std::sqrt(sumSquares / static_cast<double>(count));
+            if (rms > 0.0005) {
+                double gain = 0.25 / rms;
+                gain = std::min(gain, 0.985 / peak);
+                gain = std::clamp(gain, 0.15, 2.5);
+#ifdef YMAUI_CONSOLE
+                std::fprintf(stderr, "[audio] norm rms=%.3f peak=%.3f gain=%.2f\n", rms, peak,
+                             gain);
+#endif
+                out.gain = static_cast<float>(gain);
+            }
+        }
+    }
     return true;
 }
 
@@ -461,35 +488,52 @@ struct AudioEngine::Impl {
     bool resultTaken = true;
     std::thread worker;
 
+    struct VoiceSlot {
+        IXAudio2SourceVoice* voice = nullptr;
+        std::shared_ptr<std::vector<uint8_t>> pcm;
+        float baseGain = 1.f;
+        float gain = 0.f;
+        float fadeFrom = 0.f;
+        float fadeTo = 0.f;
+        float fadeElapsed = 0.f;
+        float fadeDuration = 0.f;
+        bool stopWhenFaded = false;
+    };
+
     int activeGen = 0;
     std::wstring cacheDir;
     std::wstring tokenFromEnv;
-    std::vector<uint8_t> pcm;
+    std::shared_ptr<std::vector<uint8_t>> pcm;
     WAVEFORMATEX fmt{};
     double clipDuration = 0.0;
     std::string clipId;
+    float clipGain = 1.f;
     bool readyFlag = false;
 
     IXAudio2* xaudio = nullptr;
     IXAudio2MasteringVoice* master = nullptr;
-    IXAudio2SourceVoice* voice = nullptr;
+    VoiceSlot current;
+    VoiceSlot outgoing;
     bool xaudioTried = false;
     bool xaudioOk = false;
     float volume = 0.7f;
 
-    void stopVoice() {
-        if (voice) {
-            voice->Stop(0, 0);
-            voice->FlushSourceBuffers();
+    void destroySlot(VoiceSlot& slot) {
+        if (slot.voice) {
+            slot.voice->Stop(0, 0);
+            slot.voice->FlushSourceBuffers();
+            slot.voice->DestroyVoice();
         }
+        slot = VoiceSlot{};
     }
 
-    void destroyVoice() {
-        stopVoice();
-        if (voice) {
-            voice->DestroyVoice();
-            voice = nullptr;
+    void stopAll() {
+        if (current.voice) {
+            current.voice->Stop(0, 0);
+            current.voice->FlushSourceBuffers();
         }
+        current.fadeDuration = 0.f;
+        destroySlot(outgoing);
     }
 
     bool ensureXAudio() {
@@ -510,12 +554,48 @@ struct AudioEngine::Impl {
         return true;
     }
 
-    bool makeVoice() {
-        if (!ensureXAudio()) return false;
-        destroyVoice();
-        if (!xaudio) return false;
-        HRESULT hr = xaudio->CreateSourceVoice(&voice, &fmt);
-        return SUCCEEDED(hr) && voice != nullptr;
+    bool installClip(DecodedClip& clip, const std::string& id) {
+        const bool hasXAudio = ensureXAudio();
+        if (current.voice) {
+            XAUDIO2_VOICE_STATE state{};
+            current.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            const bool keep = state.BuffersQueued > 0 && current.fadeTo <= 0.001f &&
+                              current.gain > 0.001f;
+            if (keep) {
+                destroySlot(outgoing);
+                outgoing = std::move(current);
+                outgoing.stopWhenFaded = true;
+                current = VoiceSlot{};
+            } else {
+                destroySlot(current);
+            }
+        }
+        auto newPcm = std::make_shared<std::vector<uint8_t>>(std::move(clip.pcm));
+        pcm = newPcm;
+        fmt = clip.fmt;
+        clipDuration = clip.duration;
+        clipId = id;
+        clipGain = clip.gain;
+        readyFlag = true;
+        current.pcm = newPcm;
+        current.baseGain = clipGain;
+        current.gain = 0.f;
+        current.fadeFrom = 0.f;
+        current.fadeTo = 0.f;
+        current.fadeElapsed = 0.f;
+        current.fadeDuration = 0.f;
+        current.stopWhenFaded = false;
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[audio] clip gain=%.2f dur=%.2f\n", clip.gain, clip.duration);
+#endif
+        if (!hasXAudio || !xaudio) return false;
+        HRESULT hr = xaudio->CreateSourceVoice(&current.voice, &fmt);
+        if (FAILED(hr) || !current.voice) {
+            current.voice = nullptr;
+            return false;
+        }
+        current.voice->SetVolume(0.f);
+        return true;
     }
 };
 
@@ -631,7 +711,8 @@ void AudioEngine::shutdown() {
     }
     d_->cv.notify_all();
     if (d_->worker.joinable()) d_->worker.join();
-    d_->destroyVoice();
+    d_->destroySlot(d_->current);
+    d_->destroySlot(d_->outgoing);
     if (d_->master) {
         d_->master->DestroyVoice();
         d_->master = nullptr;
@@ -657,25 +738,36 @@ void AudioEngine::load(const std::string& yandexId, const std::string& token) {
     d_->readyFlag = false;
     d_->clipDuration = 0.0;
     d_->clipId = yandexId;
+    if (d_->current.voice) {
+        XAUDIO2_VOICE_STATE state{};
+        d_->current.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+        if (state.BuffersQueued > 0 && d_->current.gain > 0.0001f) {
+            d_->current.fadeFrom = d_->current.gain;
+            d_->current.fadeTo = 0.f;
+            d_->current.fadeElapsed = 0.f;
+            d_->current.fadeDuration = 0.22f;
+            d_->current.stopWhenFaded = true;
+        }
+    }
     d_->cv.notify_all();
 }
 
 int AudioEngine::poll(std::string& error) {
     if (!d_) return 0;
-    std::unique_lock<std::mutex> lock(d_->m);
-    if (d_->doneGen != d_->activeGen || d_->resultTaken) return 0;
-    d_->resultTaken = true;
-    if (!d_->doneReady) {
-        error = d_->doneError;
-        return -1;
+    DecodedClip clip;
+    std::string id;
+    {
+        std::unique_lock<std::mutex> lock(d_->m);
+        if (d_->doneGen != d_->activeGen || d_->resultTaken) return 0;
+        d_->resultTaken = true;
+        if (!d_->doneReady) {
+            error = d_->doneError;
+            return -1;
+        }
+        clip = std::move(d_->doneClip);
+        id = d_->doneId;
     }
-    d_->pcm = std::move(d_->doneClip.pcm);
-    d_->fmt = d_->doneClip.fmt;
-    d_->clipDuration = d_->doneClip.duration;
-    d_->clipId = d_->doneId;
-    d_->readyFlag = true;
-    lock.unlock();
-    d_->makeVoice();
+    d_->installClip(clip, id);
     return 1;
 }
 
@@ -684,29 +776,73 @@ double AudioEngine::duration() const { return d_ ? d_->clipDuration : 0.0; }
 bool AudioEngine::audioAvailable() const { return d_ && (d_->xaudioOk || d_->ensureXAudio()); }
 
 bool AudioEngine::startAt(double seconds) {
-    if (!d_ || !d_->readyFlag || !d_->ensureXAudio() || !d_->voice) return false;
-    if (d_->pcm.empty() || d_->fmt.nBlockAlign == 0 || d_->fmt.nSamplesPerSec == 0) return false;
+    if (!d_ || !d_->readyFlag || !d_->ensureXAudio() || !d_->current.voice) return false;
+    if (!d_->pcm || d_->pcm->empty() || d_->fmt.nBlockAlign == 0 || d_->fmt.nSamplesPerSec == 0) {
+        return false;
+    }
     const double dur = d_->clipDuration;
     seconds = std::clamp(seconds, 0.0, std::max(0.0, dur - 0.02));
-    const size_t frames = d_->pcm.size() / d_->fmt.nBlockAlign;
+    const size_t frames = d_->pcm->size() / d_->fmt.nBlockAlign;
     size_t startFrame = static_cast<size_t>(seconds * d_->fmt.nSamplesPerSec);
     if (startFrame >= frames) startFrame = frames > 0 ? frames - 1 : 0;
     const size_t offBytes = startFrame * d_->fmt.nBlockAlign;
     XAUDIO2_BUFFER buf{};
     buf.Flags = XAUDIO2_END_OF_STREAM;
-    buf.AudioBytes = static_cast<UINT32>(d_->pcm.size() - offBytes);
-    buf.pAudioData = d_->pcm.data() + offBytes;
+    buf.AudioBytes = static_cast<UINT32>(d_->pcm->size() - offBytes);
+    buf.pAudioData = d_->pcm->data() + offBytes;
     buf.LoopCount = 0;
-    d_->voice->Stop(0, 0);
-    d_->voice->FlushSourceBuffers();
-    HRESULT hr = d_->voice->SubmitSourceBuffer(&buf);
+    IXAudio2SourceVoice* voice = d_->current.voice;
+    voice->Stop(0, 0);
+    voice->FlushSourceBuffers();
+    voice->SetVolume(0.f);
+    HRESULT hr = voice->SubmitSourceBuffer(&buf);
     if (FAILED(hr)) return false;
-    hr = d_->voice->Start(0, 0);
-    return SUCCEEDED(hr);
+    hr = voice->Start(0, 0);
+    if (FAILED(hr)) return false;
+    d_->current.baseGain = d_->clipGain;
+    d_->current.gain = 0.f;
+    d_->current.fadeFrom = 0.f;
+    d_->current.fadeTo = 1.f;
+    d_->current.fadeElapsed = 0.f;
+    d_->current.fadeDuration = 0.18f;
+    d_->current.stopWhenFaded = false;
+    voice->SetVolume(0.f);
+    return true;
+}
+
+void AudioEngine::tickFade(float dt) {
+    if (!d_ || dt <= 0.f) return;
+    auto step = [&](Impl::VoiceSlot& slot) {
+        if (!slot.voice || slot.fadeDuration <= 0.f) return;
+        slot.fadeElapsed += dt;
+        const float t = std::clamp(slot.fadeElapsed / slot.fadeDuration, 0.f, 1.f);
+        const float eased = t * t * (3.f - 2.f * t);
+        slot.gain = slot.fadeFrom + (slot.fadeTo - slot.fadeFrom) * eased;
+        slot.voice->SetVolume(slot.baseGain * slot.gain);
+        if (t >= 1.f) {
+            slot.fadeDuration = 0.f;
+            slot.gain = slot.fadeTo;
+            if (slot.stopWhenFaded && slot.gain <= 0.001f) {
+                slot.voice->Stop(0, 0);
+                slot.voice->FlushSourceBuffers();
+            }
+        }
+    };
+    step(d_->current);
+    step(d_->outgoing);
+    if (d_->outgoing.voice && d_->outgoing.fadeDuration <= 0.f) {
+        d_->destroySlot(d_->outgoing);
+    }
+}
+
+bool AudioEngine::fadeActive() const {
+    if (!d_) return false;
+    return (d_->current.voice && d_->current.fadeDuration > 0.f) ||
+           (d_->outgoing.voice && d_->outgoing.fadeDuration > 0.f);
 }
 
 void AudioEngine::stop() {
-    if (d_) d_->stopVoice();
+    if (d_) d_->stopAll();
 }
 
 void AudioEngine::setVolume(float v) {
@@ -722,18 +858,19 @@ void AudioEngine::setToken(const std::string& token) {
 }
 
 float AudioEngine::levelAt(double seconds) const {
-    if (!d_ || d_->pcm.empty() || d_->fmt.nBlockAlign == 0 || d_->fmt.nSamplesPerSec == 0 ||
+    if (!d_ || !d_->pcm || d_->pcm->empty() || d_->fmt.nBlockAlign == 0 ||
+        d_->fmt.nSamplesPerSec == 0 ||
         d_->fmt.wBitsPerSample != 16) {
         return 0.f;
     }
     const int channels = std::max(1, static_cast<int>(d_->fmt.nChannels));
-    const size_t frames = d_->pcm.size() / d_->fmt.nBlockAlign;
+    const size_t frames = d_->pcm->size() / d_->fmt.nBlockAlign;
     if (frames == 0) return 0.f;
     size_t start = static_cast<size_t>(std::max(0.0, seconds) * d_->fmt.nSamplesPerSec);
     const size_t window = std::max<size_t>(512, d_->fmt.nSamplesPerSec / 25);
     if (start >= frames) start = frames > window ? frames - window : 0;
     const size_t end = std::min(frames, start + window);
-    const int16_t* samples = reinterpret_cast<const int16_t*>(d_->pcm.data());
+    const int16_t* samples = reinterpret_cast<const int16_t*>(d_->pcm->data());
     double sum = 0.0;
     size_t count = 0;
     for (size_t f = start; f < end; ++f) {
@@ -1799,6 +1936,52 @@ bool yandexRemoveTrackFromPlaylist(const std::string& token, const std::string& 
     return true;
 }
 
+bool yandexMoveTrackInPlaylist(const std::string& token, const std::string& uid, int kind,
+                               long long revision, int fromIndex, int toIndex,
+                               const std::string& trackId, long long& newRevision,
+                               std::string& err) {
+    newRevision = revision;
+    if (token.empty() || uid.empty() || kind <= 0 || trackId.empty() || fromIndex < 0 ||
+        toIndex < 0 || fromIndex == toIndex) {
+        err = "Недостаточно данных для изменения порядка треков";
+        return false;
+    }
+    const std::string diff =
+        "[{\"op\":\"delete\",\"from\":" + std::to_string(fromIndex) +
+        ",\"to\":" + std::to_string(fromIndex + 1) +
+        "},{\"op\":\"insert\",\"at\":" + std::to_string(toIndex) +
+        ",\"tracks\":[{\"id\":" + wjQuote(trackId) + "}]}]";
+    const std::string form =
+        "revision=" + std::to_string(revision) + "&diff=" + wjUrlEncode(diff);
+    std::string response;
+    long status = 0;
+    if (!httpGet("https://api.music.yandex.net/users/" + uid + "/playlists/" +
+                     std::to_string(kind) + "/change-relative",
+                 token, response, status, err, L"POST", form,
+                 L"application/x-www-form-urlencoded")) {
+        if (err.empty()) {
+            err = "Не удалось изменить порядок треков (HTTP " + std::to_string(status) + ")";
+        }
+        return false;
+    }
+    long long rev = static_cast<long long>(jsonNumber(response, "revision", 0.0));
+    if (rev <= 0) {
+        // change-relative does not always return the new revision; read it back for the
+        // next edit so consecutive reorders do not fail with 412.
+        std::string body;
+        std::string readErr;
+        if (wjGet("/users/" + uid + "/playlists/" + std::to_string(kind), token, body, readErr)) {
+            size_t rb = 0, re = 0;
+            if (jsonValueRange(body, "result", rb, re) && body[rb] == '{') {
+                rev = static_cast<long long>(
+                    jsonNumber(body.substr(rb, re - rb), "revision", 0.0));
+            }
+        }
+    }
+    if (rev > 0) newRevision = rev;
+    return true;
+}
+
 bool yandexRenamePlaylist(const std::string& token, const std::string& uid, int kind,
                           const std::string& title, std::string& err) {
     if (token.empty() || uid.empty() || kind <= 0 || title.empty()) {
@@ -1985,6 +2168,87 @@ bool yandexSearchTracks(const std::string& token, const std::string& query,
         if (!w.id.empty()) out.push_back(std::move(w));
     }
     return true;
+}
+
+bool yandexDeviceCode(const std::string& clientId, std::string& deviceCode,
+                      std::string& userCode, std::string& verificationUrl,
+                      int& interval, int& expiresIn, std::string& err) {
+    deviceCode.clear();
+    userCode.clear();
+    verificationUrl.clear();
+    interval = 5;
+    expiresIn = 600;
+    err.clear();
+    if (clientId.empty()) {
+        err = "Не настроен вход по коду";
+        return false;
+    }
+    const std::string form = "client_id=" + wjUrlEncode(clientId) + "&device_name=Ymaui";
+    std::string response;
+    long status = 0;
+    if (!httpGet("https://oauth.yandex.ru/device/code", "", response, status, err, L"POST",
+                 form, L"application/x-www-form-urlencoded")) {
+        if (err.empty()) {
+            err = "Не удалось запросить код входа (HTTP " + std::to_string(status) + ")";
+        }
+        return false;
+    }
+    deviceCode = jsonText(response, "device_code");
+    userCode = jsonText(response, "user_code");
+    verificationUrl = jsonText(response, "verification_url");
+    if (verificationUrl.empty()) verificationUrl = jsonText(response, "verification_uri");
+    if (verificationUrl.empty()) verificationUrl = "https://ya.ru/activate";
+    interval = std::clamp(static_cast<int>(jsonNumber(response, "interval", 5.0)), 2, 60);
+    expiresIn = std::clamp(static_cast<int>(jsonNumber(response, "expires_in", 600.0)), 60, 3600);
+    if (deviceCode.empty() || userCode.empty()) {
+        err = "Яндекс не вернул код входа";
+        return false;
+    }
+    return true;
+}
+
+bool yandexDeviceToken(const std::string& clientId, const std::string& clientSecret,
+                       const std::string& deviceCode, std::string& token, bool& pending,
+                       int& interval, std::string& err) {
+    token.clear();
+    pending = false;
+    err.clear();
+    if (clientId.empty() || clientSecret.empty() || deviceCode.empty()) {
+        err = "Недостаточно данных для входа по коду";
+        return false;
+    }
+    const std::string form = "grant_type=device_code&code=" + wjUrlEncode(deviceCode) +
+                             "&client_id=" + wjUrlEncode(clientId) +
+                             "&client_secret=" + wjUrlEncode(clientSecret);
+    std::string response;
+    long status = 0;
+    const bool ok = httpGet("https://oauth.yandex.ru/token", "", response, status, err,
+                            L"POST", form, L"application/x-www-form-urlencoded");
+    if (ok) {
+        token = jsonText(response, "access_token");
+        if (!token.empty()) return true;
+        err = "Яндекс не вернул токен";
+        return false;
+    }
+    const std::string code = jsonText(response, "error");
+    if (code == "authorization_pending") {
+        pending = true;
+        err.clear();
+        return true;
+    }
+    if (code == "slow_down") {
+        pending = true;
+        interval = std::min(interval + 2, 60);
+        err.clear();
+        return true;
+    }
+    if (!code.empty()) {
+        const std::string desc = jsonText(response, "error_description");
+        err = desc.empty() ? "Не удалось войти по коду: " + code : desc;
+    } else if (err.empty()) {
+        err = "Не удалось войти по коду (HTTP " + std::to_string(status) + ")";
+    }
+    return false;
 }
 
 namespace {

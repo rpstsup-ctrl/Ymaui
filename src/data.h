@@ -71,20 +71,10 @@ struct LikedFilter {
 };
 
 const std::vector<Track>& allTracks();
-const std::vector<std::string>& playlistFilters();
 const std::vector<GroupDef>& waveGroups();
-const std::vector<int>& likedTrackIds();
-const std::vector<int>& myWaveIds();
-const std::vector<Playlist>& userPlaylists();
-const std::vector<LikedFilter>& likedFilters();
 float yandexCollectionHue();
 const Palette& likedPalette();
 const Palette& moodPalette(int index);
 
 std::string fullTitle(const Track& t);
-int findTrack(const std::string& id);
-std::vector<int> filteredLiked(const std::vector<uint8_t>& liked, const std::string& query,
-                               int filterIndex);
-std::vector<int> waveQueue(const Prefs& prefs, bool* relaxed = nullptr);
-bool trackMatchesPref(const Track& t, int group, int value);
 bool trackMatchesQuery(const Track& t, const std::string& query);

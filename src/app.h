@@ -3,6 +3,7 @@
 #include "audio.h"
 #include "common.h"
 #include "data.h"
+#include "discord_rpc.h"
 #include "renderer.h"
 
 #include <random>
@@ -34,6 +35,9 @@ public:
     void keyDown(int vk);
     void mediaKey(int vk);
     void setPlaying(bool play);
+    bool isPlaying() const;
+    bool audioFadeActive() const;
+    bool authAnimating() const;
     void charInput(wchar_t ch);
     void focusLost();
     int cursorKind() const { return cursor_; }
@@ -100,6 +104,7 @@ private:
     float settingsEase() const;
 
     void updateHover();
+    void updatePresence();
     int hitIndex(float x, float y) const;
     const Region* findRegion(int id) const;
     void addRegion(int id, Rect rect, int cursor = 0);
@@ -121,8 +126,8 @@ private:
     void playTrackFromVisible(int index);
     void applyWavePrefs();
     void refreshWave();
-    void toggleLike(int index);
     void clearWaveSource();
+    void toggleLike(int index);
     void goScreen(Screen screen);
     void listenLiked();
     void shuffleLiked();
@@ -166,10 +171,16 @@ private:
     void submitAuthToken(const std::string& token);
     void pasteAuthFromClipboard();
     void importInstalledAuth();
+    void requestDeviceLogin();
+    bool copyAuthCode();
+    void showAuthOverlay();
+    void dismissAuthOverlay();
+    void finishAuthClose();
     void completeLogin(const LikeOutcome& outcome);
     void drawAuth(Renderer& r);
-    void drawGeneralSettings(Renderer& r);
     void drawIntro(Renderer& r);
+    void drawWaveSourcePill(Renderer& r, float cx, float alpha);
+    void drawGeneralSettings(Renderer& r);
     void drawTrackMenu(Renderer& r);
     void drawPlaylistMenu(Renderer& r);
     void drawWaveSearch(Renderer& r);
@@ -179,6 +190,7 @@ private:
     void requestRemoveTrackFromPlaylist(int trackIndex);
     void requestRenamePlaylist(int playlistIndex, const std::string& title);
     void requestDeletePlaylist(int playlistIndex);
+    void requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex);
     void submitPlaylistRename();
     void requestToggleDislike(int trackIndex);
     void requestWaveByTrack(int trackIndex);
@@ -240,8 +252,10 @@ private:
     void drawCollection(Renderer& r);
     void drawLiked(Renderer& r);
     void drawPlaylist(Renderer& r);
-    void drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool narrow);
+    void drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool narrow,
+                        int playlistPos = -1, bool dragging = false);
     void drawMiniPlayer(Renderer& r);
+    void cancelTrackDrag();
     bool updateButtonVisible() const;
     void drawUpdateButton(Renderer& r);
     void requestUpdateCheck(bool userInitiated = false);
@@ -268,7 +282,6 @@ private:
     void scheduleTrackCoverRetry(int index);
     void schedulePlaylistCoverRetry(int index);
     bool hasWaveSource() const;
-    void drawWaveSourcePill(Renderer& r, float cx, float alpha);
     void prefetchCovers();
     void likeWorkerMain();
 
@@ -290,6 +303,10 @@ private:
         std::string playlistTitle;
         std::string query;
         long long revision = 0;
+        int fromIndex = 0;
+        int toIndex = 0;
+        std::string deviceCode;
+        int pollInterval = 5;
         std::string updateZipUrl;
         std::string updateShaUrl;
         std::string updateZipPath;
@@ -320,6 +337,15 @@ private:
         std::string trackId;
         std::string query;
         std::vector<YandexWaveTrack> searchTracks;
+        int fromIndex = 0;
+        int toIndex = 0;
+        std::string deviceCode;
+        std::string userCode;
+        std::string verificationUrl;
+        std::string loginToken;
+        int pollInterval = 5;
+        int expiresIn = 600;
+        bool pending = false;
         std::string updateTag;
         std::string updateZipUrl;
         std::string updateShaUrl;
@@ -405,17 +431,30 @@ private:
     unsigned long long playlistLoadGen_ = 0;
     bool authOverlay_ = false;
     bool authBusy_ = false;
-    bool authDismissed_ = false;
+    bool authClosing_ = false;
+    float authAnim_ = 0.f;
+    double authCopiedAt_ = -10.0;
     bool hasInstalledSession_ = false;
     std::string authError_;
     std::string authPendingToken_;
     unsigned long long authSeq_ = 0;
+    bool authDeviceActive_ = false;
+    bool authDevicePolling_ = false;
+    std::string authDeviceCode_;
+    std::string authUserCode_;
+    std::string authVerifyUrl_;
+    int authDeviceInterval_ = 5;
+    double authDeviceNextPollAt_ = 0.0;
+    double authDeviceExpiresAt_ = 0.0;
+    unsigned long long authDeviceGen_ = 0;
     int settingsMode_ = 0;  // 0 = wave setup, 1 = general settings
     bool disableIntroAnimation_ = false;
+    bool coverAnimationEnabled_ = true;
     bool waveVibrationEnabled_ = true;
     float waveFixedHue_ = -1.f;
     bool introActive_ = false;
     double introStartedAt_ = -1.0;
+    bool presenceEnabled_ = false;
     int trackMenuIndex_ = -1;
     int trackMenuPage_ = 0;
     bool newPlaylistOpen_ = false;
@@ -479,6 +518,17 @@ private:
     bool pinDragArmed_ = false;
     bool pinDragActive_ = false;
     bool pinDragReordered_ = false;
+    bool trackDragArmed_ = false;
+    bool trackDragActive_ = false;
+    int trackDragStartY_ = 0;
+    int trackDragFrom_ = -1;
+    int trackDragTarget_ = -1;
+    int trackDragCurrent_ = -1;
+    int trackDragPlaylist_ = -1;
+    std::vector<int> trackDragOriginalOrder_;
+    std::vector<int> trackDragRowKeys_;
+    std::unordered_map<int, float> trackDragRowY_;
+    bool playlistReorderBusy_ = false;
     int pinDragStartX_ = 0;
     int pinDragStartY_ = 0;
     float pinnedScroll_ = 0.f;
@@ -517,6 +567,9 @@ private:
     int waveByTrackSeed_ = -1;
     std::string waveByTrackTitle_;
     std::vector<std::string> waveSeedOverride_;
+    float wavePillAnim_ = 0.f;
+    std::vector<std::string> wavePillCacheLines_;
+    int wavePillCacheSlot_ = 0;
     std::unordered_map<int, std::string> waveTrackBatch_;
     std::unordered_set<int> waveStarted_;
     std::string likeToken_;
@@ -544,6 +597,8 @@ private:
     float volume_ = 0.7f;
     std::unordered_map<int, double> likeAnimAt_;
     double coverSwapAt_ = -10.0;
+    int coverShownTrack_ = -1;
+    int coverFadeFrom_ = -1;
     double titlePulseAt_ = -10.0;
     double auraPulseAt_ = -10.0;
     double shuffleAt_ = -10.0;
@@ -551,9 +606,6 @@ private:
     float pointerTargetX_ = 0.f, pointerTargetY_ = 0.f;
     float scroll_ = 0.f, scrollTarget_ = 0.f, maxScroll_ = 0.f;
     float lastListTop_ = -1.f;
-    float wavePillAnim_ = 0.f;
-    std::vector<std::string> wavePillCacheLines_;
-    int wavePillCacheSlot_ = 0;
     std::unordered_map<int, std::pair<float, float>> hueEnergyOverrides_;
     Palette auraPal_;
     bool auraPalInit_ = false;
@@ -575,6 +627,7 @@ private:
     bool regionsSuppressed_ = false;
     std::unordered_map<int, float> hoverAnim_;
     AudioEngine audio_;
+    DiscordRpc discord_;
     AudioState audioState_ = AUDIO_EMPTY;
     int audioTrack_ = -1;
     std::string audioError_;

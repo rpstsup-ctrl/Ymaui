@@ -1,16 +1,22 @@
 #include "app.h"
 
 #include "region_ids.h"
+#include "smtc.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
+#include <shellapi.h>
 
 namespace {
+
+constexpr const char* kYandexOAuthClientId = "23cabbbdc6cd418abb4b39c32c41195d";
+constexpr const char* kYandexOAuthClientSecret = "53bc75238f0c4d08a118e51fe9203300";
 
 bool containsInt(const std::vector<int>& v, int value) {
     return std::find(v.begin(), v.end(), value) != v.end();
@@ -273,6 +279,56 @@ std::string psQuoted(const std::string& text) {
     return out;
 }
 
+std::string readTrimmedTextFile(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    char data[256]{};
+    DWORD read = 0;
+    const BOOL ok = ReadFile(h, data, static_cast<DWORD>(sizeof(data) - 1), &read, nullptr);
+    CloseHandle(h);
+    if (!ok || !read) return {};
+    std::string value(data, read);
+    const size_t lineEnd = value.find_first_of("\r\n");
+    if (lineEnd != std::string::npos) value.resize(lineEnd);
+    return trimSpaces(value);
+}
+
+bool validDiscordClientId(const std::string& id) {
+    if (id.size() < 10 || id.size() > 32) return false;
+    for (const unsigned char c : id) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
+std::string readDiscordClientId(const std::string& baseDir) {
+    wchar_t envValue[128]{};
+    const DWORD n = GetEnvironmentVariableW(L"YMAUI_DISCORD_CLIENT_ID", envValue,
+                                            static_cast<DWORD>(std::size(envValue)));
+    if (n) {
+        const std::string value = trimSpaces(wideToUtf8(std::wstring(envValue, n)));
+        if (validDiscordClientId(value)) return value;
+    }
+    auto tryFile = [](const std::wstring& path) {
+        const std::string value = readTrimmedTextFile(path);
+        return validDiscordClientId(value) ? value : std::string();
+    };
+    std::string value = tryFile(utf8ToWide(baseDir + "discord_client_id.txt"));
+    if (!value.empty()) return value;
+    wchar_t local[1024]{};
+    const DWORD m = GetEnvironmentVariableW(L"LOCALAPPDATA", local,
+                                            static_cast<DWORD>(std::size(local)));
+    if (m) {
+        std::wstring path(local, m);
+        path += L"\\Ymaui\\discord_client_id.txt";
+        value = tryFile(path);
+        if (!value.empty()) return value;
+    }
+    return {};
+}
+
 }  // namespace
 
 float App::trackHueFor(int index) const {
@@ -320,20 +376,14 @@ Palette App::wavePaletteFor(int index) const {
 App::App() {
     const auto& tracks = allTracks();
     liked_.assign(tracks.size(), 0);
-    for (int id : likedTrackIds()) {
-        if (id >= 0 && id < static_cast<int>(liked_.size())) liked_[id] = 1;
-    }
     coverTried_.assign(tracks.size(), 0);
     coverAttempts_.assign(tracks.size(), 0);
     coverRetryAt_.assign(tracks.size(), 0.0);
     staticCoverUrls_.assign(tracks.size(), {});
     staticCoverPaths_.assign(tracks.size(), {});
     staticCoverQueued_.assign(tracks.size(), 0);
-    queue_ = waveQueue(prefs_);
-    if (queue_.empty()) {
-        for (int i = 0; i < static_cast<int>(tracks.size()); ++i) queue_.push_back(i);
-    }
-    current_ = queue_.empty() ? 0 : queue_[0];
+    for (int i = 0; i < static_cast<int>(tracks.size()); ++i) queue_.push_back(i);
+    current_ = queue_.empty() ? -1 : queue_[0];
     queueIndex_ = 0;
     queueContext_ = 0;
     rng_.seed(static_cast<uint32_t>(
@@ -346,7 +396,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.2";
+    appVersion_ = "0.3";
     {
         std::ifstream versionFile(baseDir_ + "VERSION");
         std::string line;
@@ -388,6 +438,10 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
         renderer.loadCoverImage(ic.slot, baseDir_ + "assets/icons/" + ic.file + ".png", iconDim);
     }
     audio_.init(baseDir_);
+    {
+        const std::string discordId = readDiscordClientId(baseDir_);
+        if (!discordId.empty()) discord_.start(discordId);
+    }
     audio_.setVolume(volume_);
     likeToken_ = audio_.token();
     likeWorker_ = std::thread([this] { likeWorkerMain(); });
@@ -423,7 +477,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
         requestWaveSession(false, playing_);
         requestAccountLibrary();
     } else {
-        authOverlay_ = true;
+        showAuthOverlay();
         hasInstalledSession_ = !yandexInstalledMusicToken().empty();
     }
     requestUpdateCheck();
@@ -431,6 +485,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
 
 void App::loadAppSettings() {
     disableIntroAnimation_ = false;
+    coverAnimationEnabled_ = true;
     waveVibrationEnabled_ = true;
     waveFixedHue_ = -1.f;
     std::ifstream f(baseDir_ + "Ymaui-settings.ini");
@@ -439,6 +494,8 @@ void App::loadAppSettings() {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
         if (line.rfind("intro_animation=", 0) == 0) {
             disableIntroAnimation_ = line.substr(16) == "0";
+        } else if (line.rfind("cover_animation=", 0) == 0) {
+            coverAnimationEnabled_ = line.substr(16) != "0";
         } else if (line.rfind("wave_vibration=", 0) == 0) {
             waveVibrationEnabled_ = line.substr(15) != "0";
         } else if (line.rfind("wave_hue=", 0) == 0) {
@@ -452,6 +509,7 @@ void App::saveAppSettings() {
     std::ofstream f(baseDir_ + "Ymaui-settings.ini", std::ios::trunc);
     if (!f) return;
     f << "intro_animation=" << (disableIntroAnimation_ ? 0 : 1) << "\n";
+    f << "cover_animation=" << (coverAnimationEnabled_ ? 1 : 0) << "\n";
     f << "wave_vibration=" << (waveVibrationEnabled_ ? 1 : 0) << "\n";
     f << "wave_hue=" << waveFixedHue_ << "\n";
 }
@@ -847,19 +905,12 @@ void App::playPinnedTrack(int pinnedPos) {
 
 std::vector<int> App::allLikedIds() const {
     std::vector<int> ids;
-    if (accountLibraryLoaded_) {
-        for (const int i : accountLikedOrder_) {
-            if (i < 0 || i >= trackCount() || i >= static_cast<int>(liked_.size()) || !liked_[i]) {
-                continue;
-            }
-            ids.push_back(i);
+    if (!accountLibraryLoaded_) return ids;
+    for (const int i : accountLikedOrder_) {
+        if (i < 0 || i >= trackCount() || i >= static_cast<int>(liked_.size()) || !liked_[i]) {
+            continue;
         }
-        return ids;
-    }
-    ids = filteredLiked(liked_, "", 0);
-    const int staticN = static_cast<int>(allTracks().size());
-    for (int i = staticN; i < trackCount(); ++i) {
-        if (i >= 0 && i < static_cast<int>(liked_.size()) && liked_[i]) ids.push_back(i);
+        ids.push_back(i);
     }
     return ids;
 }
@@ -897,7 +948,6 @@ void App::openWavePreset(int presetIndex) {
     prefs_ = preset.prefs;
     applyWavePrefs();
     goScreen(SCR_WAVE);
-    toast("Моя волна: " + preset.title);
 }
 
 void App::deleteWavePreset(int presetIndex) {
@@ -1515,6 +1565,8 @@ void App::likeWorkerMain() {
         out.playlistKind = job.playlistKind;
         out.playlistTitle = job.playlistTitle;
         out.trackId = job.trackId;
+        out.fromIndex = job.fromIndex;
+        out.toIndex = job.toIndex;
         if (job.waveOp != 0) {
             YandexWaveResult wr;
             if (job.waveOp == 1) {
@@ -1565,6 +1617,22 @@ void App::likeWorkerMain() {
             } else if (job.waveOp == 14) {
                 out.ok = yandexDeletePlaylist(likeToken_, job.playlistUid, job.playlistKind,
                                               out.error);
+            } else if (job.waveOp == 15) {
+                long long newRevision = job.revision;
+                out.ok = yandexMoveTrackInPlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                                                   job.revision, job.fromIndex, job.toIndex,
+                                                   job.trackId, newRevision, out.error);
+                out.revision = newRevision;
+            } else if (job.waveOp == 102) {
+                out.ok = yandexDeviceCode(kYandexOAuthClientId, out.deviceCode, out.userCode,
+                                          out.verificationUrl, out.pollInterval, out.expiresIn,
+                                          out.error);
+            } else if (job.waveOp == 103) {
+                int interval = job.pollInterval;
+                out.ok = yandexDeviceToken(kYandexOAuthClientId, kYandexOAuthClientSecret,
+                                           job.deviceCode, out.loginToken, out.pending, interval,
+                                           out.error);
+                out.pollInterval = interval;
             } else if (job.waveOp == 100) {
                 out.ok = ymauiFetchLatestRelease(job.updateApiUrl, out.updateTag,
                                                  out.updateZipUrl, out.updateShaUrl, out.error);
@@ -1602,21 +1670,12 @@ int App::indexForYandexId(const std::string& yandexId) const {
 }
 
 std::vector<int> App::visibleLikedIds() const {
-    if (accountLibraryLoaded_) {
-        std::vector<int> ids;
-        for (const int i : accountLikedOrder_) {
-            if (i < 0 || i >= trackCount() || i >= static_cast<int>(liked_.size()) || !liked_[i]) {
-                continue;
-            }
-            if (trackMatchesQuery(track(i), query_)) ids.push_back(i);
+    std::vector<int> ids;
+    if (!accountLibraryLoaded_) return ids;
+    for (const int i : accountLikedOrder_) {
+        if (i < 0 || i >= trackCount() || i >= static_cast<int>(liked_.size()) || !liked_[i]) {
+            continue;
         }
-        return ids;
-    }
-    std::vector<int> ids = filteredLiked(liked_, query_, filter_);
-    if (filter_ != 0) return ids;
-    const int staticN = static_cast<int>(allTracks().size());
-    for (int i = staticN; i < trackCount(); ++i) {
-        if (i >= static_cast<int>(liked_.size()) || !liked_[i]) continue;
         if (trackMatchesQuery(track(i), query_)) ids.push_back(i);
     }
     return ids;
@@ -1913,14 +1972,11 @@ bool App::resumeSavedWave() {
 }
 
 const std::vector<Playlist>& App::playlistsNow() const {
-    return accountLibraryLoaded_ ? accountPlaylists_ : userPlaylists();
+    return accountPlaylists_;
 }
 
 std::vector<std::string> App::likedFilterNamesNow() const {
-    if (accountLibraryLoaded_) return {"Всё"};
-    std::vector<std::string> names;
-    for (const auto& f : playlistFilters()) names.push_back(f);
-    return names;
+    return {"Всё"};
 }
 
 void App::openPlaylist(int index) {
@@ -2049,7 +2105,7 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
         if (!accountLibraryLoaded_ &&
             (outcome.error.find("401") != std::string::npos ||
              outcome.error.find("403") != std::string::npos)) {
-            authOverlay_ = true;
+            showAuthOverlay();
             authError_ = "Сохранённый вход больше не действует — вставьте новый токен.";
             hasInstalledSession_ = !yandexInstalledMusicToken().empty();
         }
@@ -2460,6 +2516,45 @@ void App::requestDeletePlaylist(int playlistIndex) {
     toast("Удаляю плейлист «" + pl.title + "»…");
 }
 
+void App::requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex) {
+    if (playlistReorderBusy_ || !accountLibraryLoaded_) return;
+    if (likeToken_.empty() || accountUid_.empty()) {
+        toast("Нужно войти в аккаунт Яндекс Музыки");
+        return;
+    }
+    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
+    Playlist& pl = accountPlaylists_[playlistIndex];
+    if (pl.kind <= 0) return;
+    const int count = static_cast<int>(pl.tracks.size());
+    if (fromIndex < 0 || toIndex < 0 || fromIndex >= count || toIndex >= count ||
+        fromIndex == toIndex) {
+        return;
+    }
+    const int movedIndex = pl.tracks[fromIndex];
+    const std::string trackId = track(movedIndex).yandexId;
+    if (trackId.empty()) {
+        toast("Не удалось определить трек");
+        return;
+    }
+    LikeJob job;
+    job.waveOp = 15;
+    job.index = playlistIndex;
+    job.fromIndex = fromIndex;
+    job.toIndex = toIndex;
+    job.trackId = trackId;
+    job.playlistUid = accountUid_;
+    job.playlistKind = pl.kind;
+    job.revision = pl.revision;
+    playlistReorderBusy_ = true;
+    pl.tracks.erase(pl.tracks.begin() + fromIndex);
+    pl.tracks.insert(pl.tracks.begin() + toIndex, movedIndex);
+    {
+        std::lock_guard<std::mutex> lock(likeMutex_);
+        likeJobs_.push_back(std::move(job));
+    }
+    likeCv_.notify_one();
+}
+
 void App::submitPlaylistRename() {
     if (playlistMenuPage_ != 1 || playlistMenuIndex_ < 0 ||
         playlistMenuIndex_ >= static_cast<int>(accountPlaylists_.size())) {
@@ -2512,7 +2607,6 @@ void App::requestWaveByTrack(int trackIndex) {
     waveSeedOverride_.push_back("track:" + track(trackIndex).yandexId);
     requestWaveSession(true, playing_);
     goScreen(SCR_WAVE);
-    toast("Моя волна по треку: " + track(trackIndex).title);
 }
 
 void App::pastePlaylistName() {
@@ -2586,6 +2680,8 @@ void App::submitAuthToken(const std::string& token) {
         return;
     }
     if (authBusy_) return;
+    authDeviceActive_ = false;
+    authDevicePolling_ = false;
     authPendingToken_ = std::move(t);
     authBusy_ = true;
     authError_.clear();
@@ -2642,6 +2738,85 @@ void App::importInstalledAuth() {
     submitAuthToken(installed);
 }
 
+void App::requestDeviceLogin() {
+    if (authBusy_ || authDevicePolling_) return;
+    authError_.clear();
+    authDeviceActive_ = false;
+    authDevicePolling_ = false;
+    authDeviceCode_.clear();
+    authUserCode_.clear();
+    authVerifyUrl_.clear();
+    authBusy_ = true;
+    authDeviceGen_ = ++authSeq_;
+    LikeJob job;
+    job.waveOp = 102;
+    job.gen = authDeviceGen_;
+    {
+        std::lock_guard<std::mutex> lock(likeMutex_);
+        likeJobs_.push_back(std::move(job));
+    }
+    likeCv_.notify_one();
+}
+
+void App::showAuthOverlay() {
+    if (!authOverlay_) {
+        authOverlay_ = true;
+        authAnim_ = 0.f;
+    }
+    authClosing_ = false;
+}
+
+void App::dismissAuthOverlay() {
+    if (!authOverlay_) return;
+    authClosing_ = true;
+    authDevicePolling_ = false;
+    ++authSeq_;
+    ++authDeviceGen_;
+}
+
+void App::finishAuthClose() {
+    authOverlay_ = false;
+    authClosing_ = false;
+    authAnim_ = 0.f;
+    authBusy_ = false;
+    authDeviceActive_ = false;
+    authDevicePolling_ = false;
+    authDeviceCode_.clear();
+    authUserCode_.clear();
+    authVerifyUrl_.clear();
+    authError_.clear();
+    if (!authPendingToken_.empty()) {
+        SecureZeroMemory(authPendingToken_.data(), authPendingToken_.size());
+        authPendingToken_.clear();
+    }
+    authCopiedAt_ = -10.0;
+}
+
+bool App::authAnimating() const {
+    return authOverlay_ && (authClosing_ || authAnim_ < 1.f);
+}
+
+bool App::copyAuthCode() {
+    if (authUserCode_.empty()) return false;
+    const std::wstring wide = utf8ToWide(authUserCode_);
+    if (!OpenClipboard(nullptr)) return false;
+    EmptyClipboard();
+    const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    bool ok = false;
+    if (h) {
+        void* dst = GlobalLock(h);
+        if (dst) {
+            std::memcpy(dst, wide.c_str(), bytes);
+            GlobalUnlock(h);
+            if (SetClipboardData(CF_UNICODETEXT, h)) ok = true;
+        }
+        if (!ok) GlobalFree(h);
+    }
+    CloseClipboard();
+    return ok;
+}
+
 void App::completeLogin(const LikeOutcome& outcome) {
     authBusy_ = false;
     if (!outcome.ok) {
@@ -2658,9 +2833,9 @@ void App::completeLogin(const LikeOutcome& outcome) {
     likeToken_ = authPendingToken_;
     SecureZeroMemory(authPendingToken_.data(), authPendingToken_.size());
     authPendingToken_.clear();
-    authOverlay_ = false;
-    authDismissed_ = false;
     authError_.clear();
+    authDeviceActive_ = false;
+    dismissAuthOverlay();
     std::fill(liked_.begin(), liked_.end(), 0);
     filter_ = 0;
     accountUid_ = outcome.accountUid;
@@ -2680,6 +2855,7 @@ void App::completeLogin(const LikeOutcome& outcome) {
 }
 
 void App::shutdown() {
+    discord_.shutdown();
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
         likeQuit_ = true;
@@ -2800,7 +2976,37 @@ void App::toast(const std::string& message) {
 void App::tick(double now, double dt) {
     now_ = now;
     dt_ = std::clamp(dt, 0.0, 0.25);
+    if (authOverlay_) {
+        const float step = static_cast<float>(dt_) / 0.22f;
+        if (authClosing_) {
+            authAnim_ = std::max(0.f, authAnim_ - step);
+            if (authAnim_ <= 0.f) finishAuthClose();
+        } else {
+            authAnim_ = std::min(1.f, authAnim_ + step);
+        }
+    }
+    audio_.tickFade(static_cast<float>(dt_));
     updateRemovals(dt_);
+    if (authOverlay_ && !authClosing_ && authDeviceActive_ && !authBusy_ && !authDevicePolling_ &&
+        now_ >= authDeviceNextPollAt_) {
+        if (now_ >= authDeviceExpiresAt_) {
+            authDeviceActive_ = false;
+            authError_ = "Код истёк — получите новый";
+        } else {
+            LikeJob job;
+            job.waveOp = 103;
+            job.gen = authDeviceGen_;
+            job.deviceCode = authDeviceCode_;
+            job.pollInterval = authDeviceInterval_;
+            {
+                std::lock_guard<std::mutex> lock(likeMutex_);
+                likeJobs_.push_back(std::move(job));
+            }
+            likeCv_.notify_one();
+            authDevicePolling_ = true;
+            authDeviceNextPollAt_ = now_ + authDeviceInterval_;
+        }
+    }
     if (pinDragActive_) updatePinnedDrag();
     if (introActive_) {
         if (introStartedAt_ < 0.0) introStartedAt_ = now_;
@@ -3070,6 +3276,50 @@ void App::tick(double now, double dt) {
                 PostQuitMessage(0);
                 continue;
             }
+            if (outcome.waveOp == 102) {
+                if (outcome.gen != authDeviceGen_) continue;
+                authBusy_ = false;
+                if (outcome.ok) {
+                    authDeviceCode_ = outcome.deviceCode;
+                    authUserCode_ = outcome.userCode;
+                    authVerifyUrl_ = outcome.verificationUrl;
+                    authDeviceInterval_ = std::clamp(outcome.pollInterval, 2, 60);
+                    authDeviceActive_ = true;
+                    authDevicePolling_ = false;
+                    authDeviceNextPollAt_ = now_ + authDeviceInterval_;
+                    authDeviceExpiresAt_ = now_ + outcome.expiresIn;
+                    authError_.clear();
+                    if (!authVerifyUrl_.empty()) {
+                        ShellExecuteW(nullptr, L"open", utf8ToWide(authVerifyUrl_).c_str(),
+                                      nullptr, nullptr, SW_SHOWNORMAL);
+                    }
+                } else {
+                    authDeviceActive_ = false;
+                    authError_ = outcome.error.empty() ? "Не удалось получить код входа"
+                                                       : outcome.error;
+                }
+                continue;
+            }
+            if (outcome.waveOp == 103) {
+                if (outcome.gen != authDeviceGen_ || !authDeviceActive_) continue;
+                authDevicePolling_ = false;
+                if (outcome.ok && outcome.pending) {
+                    authDeviceInterval_ = std::clamp(outcome.pollInterval, 2, 60);
+                    authDeviceNextPollAt_ = now_ + authDeviceInterval_;
+                } else if (outcome.ok && !outcome.loginToken.empty()) {
+                    authDeviceActive_ = false;
+                    authDeviceCode_.clear();
+                    authUserCode_.clear();
+                    authVerifyUrl_.clear();
+                    std::string token = std::move(outcome.loginToken);
+                    submitAuthToken(token);
+                    SecureZeroMemory(token.data(), token.size());
+                } else {
+                    authDeviceActive_ = false;
+                    authError_ = outcome.error.empty() ? "Не удалось войти по коду" : outcome.error;
+                }
+                continue;
+            }
             if (outcome.waveOp == 4) {
                 if (outcome.gen == authSeq_) completeLogin(outcome);
                 continue;
@@ -3280,6 +3530,35 @@ void App::tick(double now, double dt) {
                 }
                 continue;
             }
+            if (outcome.waveOp == 15) {
+                playlistReorderBusy_ = false;
+                int playlistIndex = -1;
+                for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
+                    if (accountPlaylists_[i].kind == outcome.playlistKind) {
+                        playlistIndex = i;
+                        break;
+                    }
+                }
+                if (outcome.ok) {
+                    if (playlistIndex >= 0 && outcome.revision > 0) {
+                        accountPlaylists_[playlistIndex].revision = outcome.revision;
+                    }
+                } else {
+                    if (playlistIndex >= 0) {
+                        auto& tracks = accountPlaylists_[playlistIndex].tracks;
+                        if (outcome.toIndex >= 0 && outcome.toIndex < static_cast<int>(tracks.size())) {
+                            const int moved = tracks[outcome.toIndex];
+                            tracks.erase(tracks.begin() + outcome.toIndex);
+                            const int restore =
+                                std::clamp(outcome.fromIndex, 0, static_cast<int>(tracks.size()));
+                            tracks.insert(tracks.begin() + restore, moved);
+                        }
+                    }
+                    toast("Не удалось изменить порядок треков");
+                }
+                requestAccountLibrary();
+                continue;
+            }
             if (outcome.waveOp == 3) continue;
             if (outcome.waveOp == 1) {
                 if (outcome.gen != waveNewGen_) continue;
@@ -3349,11 +3628,36 @@ void App::tick(double now, double dt) {
         requestAccountLibrary();
     }
     if (renderer_) prefetchCovers();
+    updatePresence();
+}
+
+void App::updatePresence() {
+    const bool haveTrack = current_ >= 0 && current_ < trackCount() &&
+                           audioState_ != AUDIO_EMPTY;
+    if (!haveTrack) {
+        if (presenceEnabled_) {
+            smtcUpdate("", "", "", false, false, false, 0.0, 0.0, "");
+            smtcSetEnabled(false);
+            presenceEnabled_ = false;
+        }
+        discord_.clear();
+        return;
+    }
+    if (!presenceEnabled_) {
+        smtcSetEnabled(true);
+        presenceEnabled_ = true;
+    }
+    const Track& t = track(current_);
+    const bool active = playing_ && audioState_ == AUDIO_READY;
+    const double dur = audioState_ == AUDIO_READY ? currentDuration() : 0.0;
+    const double pos =
+        audioState_ == AUDIO_READY ? std::clamp(progress_, 0.0, std::max(0.0, dur)) : 0.0;
+    smtcUpdate(fullTitle(t), t.artist, std::string(), active, true, true, pos, dur, "");
+    discord_.update(fullTitle(t), t.artist, active, pos, dur);
 }
 
 void App::beginAudio(int index, bool /*playWhenReady*/) {
     if (index < 0 || index >= trackCount()) return;
-    audio_.stop();
     audioTrack_ = index;
     audioState_ = AUDIO_LOADING;
     audioError_.clear();
@@ -3372,6 +3676,7 @@ void App::selectTrack(int index, bool newCover) {
 }
 
 void App::togglePlay() {
+    if (!hasAccount()) return;
     if (audioState_ == AUDIO_ERROR) {
         playing_ = true;
         progress_ = 0.0;
@@ -3404,6 +3709,10 @@ void App::togglePlay() {
 void App::setPlaying(bool play) {
     if (playing_ != play) togglePlay();
 }
+
+bool App::isPlaying() const { return playing_; }
+
+bool App::audioFadeActive() const { return audio_.fadeActive(); }
 
 void App::startQueue(int context, const std::vector<int>& ids, int trackIndex) {
     if (ids.empty()) return;
@@ -3566,61 +3875,24 @@ void App::applyWavePrefs() {
     waveByTrackSeed_ = -1;
     waveByTrackTitle_.clear();
     waveSeedOverride_.clear();
-    if (!likeToken_.empty() && likeWorker_.joinable()) {
-        requestWaveSession(true, playing_);
-        return;
-    }
-    bool relaxed = false;
-    std::vector<int> ids = waveQueue(prefs_, &relaxed);
-    if (ids.empty()) {
-        for (int i = 0; i < trackCount(); ++i) ids.push_back(i);
-    }
-    queueContext_ = 0;
-    queue_ = ids;
-    queueIndex_ = 0;
-    current_ = queue_[0];
-    progress_ = 0.0;
-    coverSwapAt_ = now_;
-    titlePulseAt_ = now_;
-    auraPulseAt_ = now_;
-    beginAudio(current_, playing_);
-    if (relaxed) toast("Мало треков — фильтр смягчён");
+    if (likeToken_.empty() || !likeWorker_.joinable()) return;
+    requestWaveSession(true, playing_);
 }
 
 void App::refreshWave() {
-    if (!likeToken_.empty() && likeWorker_.joinable()) {
-        if (waveByTrack_) {
-            if (waveByTrackSeed_ >= 0 && waveByTrackSeed_ < trackCount()) {
-                waveSeedOverride_ = {"track:" + track(waveByTrackSeed_).yandexId};
-            } else {
-                waveSeedOverride_.clear();
-            }
+    if (likeToken_.empty() || !likeWorker_.joinable()) return;
+    if (waveByTrack_) {
+        if (waveByTrackSeed_ >= 0 && waveByTrackSeed_ < trackCount()) {
+            waveSeedOverride_ = {"track:" + track(waveByTrackSeed_).yandexId};
+        } else {
+            waveSeedOverride_.clear();
         }
-        refreshAt_ = now_;
-        titlePulseAt_ = now_;
-        auraPulseAt_ = now_;
-        requestWaveSession(true, playing_);
-        toast("Обновляю Мою волну…");
-        return;
     }
-    if (queue_.empty() || queueContext_ != 0) {
-        bool relaxed = false;
-        queue_ = waveQueue(prefs_, &relaxed);
-        if (queue_.empty()) {
-            for (int i = 0; i < trackCount(); ++i) queue_.push_back(i);
-        }
-        queueContext_ = 0;
-        queueIndex_ = 0;
-    } else if (queue_.size() > 1) {
-        queueIndex_ = (queueIndex_ + 1) % static_cast<int>(queue_.size());
-    }
-    current_ = queue_[queueIndex_];
-    progress_ = 0.0;
     refreshAt_ = now_;
-    coverSwapAt_ = now_;
     titlePulseAt_ = now_;
     auraPulseAt_ = now_;
-    beginAudio(current_, playing_);
+    requestWaveSession(true, playing_);
+    toast("Обновляю Мою волну…");
 }
 
 void App::toggleLike(int index) {
@@ -3675,6 +3947,11 @@ void App::goScreen(Screen screen) {
     pinDragActive_ = false;
     pinDragReordered_ = false;
     pinDragKey_.clear();
+    trackDragArmed_ = false;
+    trackDragActive_ = false;
+    trackDragFrom_ = -1;
+    trackDragTarget_ = -1;
+    trackDragPlaylist_ = -1;
     waveSearchFocused_ = false;
     waveQuery_.clear();
     searchAnim_ = 0.f;
@@ -4105,9 +4382,17 @@ void App::invoke(int id) {
             break;
         case RID_AUTH_PASTE: pasteAuthFromClipboard(); break;
         case RID_AUTH_IMPORT: importInstalledAuth(); break;
-        case RID_AUTH_OFFLINE:
-            authOverlay_ = false;
-            authDismissed_ = true;
+        case RID_AUTH_CODE: requestDeviceLogin(); break;
+        case RID_AUTH_COPY_CODE:
+            if (copyAuthCode()) {
+                authCopiedAt_ = now_;
+                toast("Код скопирован");
+            } else {
+                toast("Не удалось скопировать код");
+            }
+            break;
+        case RID_AUTH_CANCEL:
+            if (hasAccount()) dismissAuthOverlay();
             break;
         case RID_WAVE_SEARCH:
             waveSearchFocused_ = true;
@@ -4350,12 +4635,16 @@ void App::invoke(int id) {
             if (disableIntroAnimation_) introActive_ = false;
             saveAppSettings();
             break;
+        case RID_SETTINGS_COVER_ANIM:
+            coverAnimationEnabled_ = !coverAnimationEnabled_;
+            saveAppSettings();
+            break;
         case RID_SETTINGS_VIBRATION:
             waveVibrationEnabled_ = !waveVibrationEnabled_;
             saveAppSettings();
             break;
         case RID_SETTINGS_CHANGE_TOKEN:
-            authOverlay_ = true;
+            showAuthOverlay();
             authBusy_ = false;
             authError_.clear();
             hasInstalledSession_ = !yandexInstalledMusicToken().empty();
@@ -4446,9 +4735,86 @@ void App::contextMenuAt(int x, int y) {
     searchFocused_ = false;
 }
 
+void App::cancelTrackDrag() {
+    if ((trackDragActive_ || !trackDragOriginalOrder_.empty()) && trackDragPlaylist_ >= 0 &&
+        trackDragPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
+        Playlist& playlist = accountPlaylists_[trackDragPlaylist_];
+        if (playlist.tracks.size() == trackDragOriginalOrder_.size()) {
+            playlist.tracks = trackDragOriginalOrder_;
+        }
+    }
+    trackDragArmed_ = false;
+    trackDragActive_ = false;
+    trackDragStartY_ = 0;
+    trackDragFrom_ = -1;
+    trackDragTarget_ = -1;
+    trackDragCurrent_ = -1;
+    trackDragPlaylist_ = -1;
+    trackDragOriginalOrder_.clear();
+    trackDragRowKeys_.clear();
+    trackDragRowY_.clear();
+}
+
 void App::mouseMove(int x, int y) {
     mouseX_ = x;
     mouseY_ = y;
+    if (trackDragArmed_) {
+        if (!trackDragActive_ && std::abs(y - trackDragStartY_) > 6) {
+            if (trackDragPlaylist_ >= 0 &&
+                trackDragPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
+                Playlist& playlist = accountPlaylists_[trackDragPlaylist_];
+                const int count = static_cast<int>(playlist.tracks.size());
+                if (trackDragFrom_ >= 0 && trackDragFrom_ < count) {
+                    trackDragOriginalOrder_ = playlist.tracks;
+                    trackDragRowKeys_.resize(count);
+                    for (int i = 0; i < count; ++i) trackDragRowKeys_[i] = i;
+                    trackDragRowY_.clear();
+                    const float rowsTop = lastListTop_ - scrollY();
+                    for (int i = 0; i < count; ++i) {
+                        trackDragRowY_[trackDragRowKeys_[i]] =
+                            rowsTop + static_cast<float>(i) * 58.f;
+                    }
+                    trackDragCurrent_ = trackDragFrom_;
+                    trackDragTarget_ = trackDragFrom_;
+                    trackDragActive_ = true;
+                    pressedId_ = 0;
+                }
+            }
+        }
+        if (trackDragActive_ && trackDragPlaylist_ >= 0 &&
+            trackDragPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
+            Playlist& playlist = accountPlaylists_[trackDragPlaylist_];
+            const int count = static_cast<int>(playlist.tracks.size());
+            if (count > 0 && static_cast<int>(trackDragRowKeys_.size()) == count &&
+                trackDragCurrent_ >= 0 && trackDragCurrent_ < count) {
+                const float rowsTop = lastListTop_ - scrollY();
+                const int target =
+                    std::clamp(static_cast<int>(
+                                   std::floor((static_cast<float>(y) - rowsTop) / 58.f)),
+                               0, count - 1);
+                if (target != trackDragCurrent_) {
+                    const int from = trackDragCurrent_;
+                    if (from < target) {
+                        std::rotate(playlist.tracks.begin() + from,
+                                    playlist.tracks.begin() + from + 1,
+                                    playlist.tracks.begin() + target + 1);
+                        std::rotate(trackDragRowKeys_.begin() + from,
+                                    trackDragRowKeys_.begin() + from + 1,
+                                    trackDragRowKeys_.begin() + target + 1);
+                    } else {
+                        std::rotate(playlist.tracks.begin() + target,
+                                    playlist.tracks.begin() + from,
+                                    playlist.tracks.begin() + from + 1);
+                        std::rotate(trackDragRowKeys_.begin() + target,
+                                    trackDragRowKeys_.begin() + from,
+                                    trackDragRowKeys_.begin() + from + 1);
+                    }
+                    trackDragCurrent_ = target;
+                }
+                trackDragTarget_ = trackDragCurrent_;
+            }
+        }
+    }
     if (pinDragArmed_) {
         if (pinDragActive_ || std::abs(y - pinDragStartY_) > 6) {
             if (!pinDragActive_) {
@@ -4460,6 +4826,10 @@ void App::mouseMove(int x, int y) {
         }
     }
     updateHover();
+    if (trackDragActive_) {
+        hoverId_ = 0;
+        cursor_ = CUR_HAND;
+    }
     if (drag_ == DRAG_SEEK_HERO) updateSliderFromMouse(RID_SEEK_HERO, static_cast<float>(x));
     else if (drag_ == DRAG_SEEK_MINI) updateSliderFromMouse(RID_MINI_SEEK, static_cast<float>(x));
     else if (drag_ == DRAG_VOLUME) updateVolumeFromMouse(static_cast<float>(y));
@@ -4468,11 +4838,16 @@ void App::mouseMove(int x, int y) {
 void App::mouseDown(int x, int y) {
     mouseX_ = x;
     mouseY_ = y;
+    if (authClosing_) {
+        pressedId_ = 0;
+        return;
+    }
     updateHover();
     pinDragArmed_ = false;
     pinDragActive_ = false;
     pinDragReordered_ = false;
     pinDragKey_.clear();
+    cancelTrackDrag();
     if (anyOverlayClosing()) {
         pressedId_ = 0;
         return;
@@ -4483,6 +4858,43 @@ void App::mouseDown(int x, int y) {
         return;
     }
     const int id = regions_[idx].id;
+    if (id >= RID_TRACK_DRAG_BASE && id < RID_TRACK_DRAG_BASE + 10000) {
+        if (!playlistReorderBusy_ && screen_ == SCR_PLAYLIST && accountLibraryLoaded_ &&
+            selectedPlaylist_ >= 0 &&
+            selectedPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
+            const Playlist& playlist = accountPlaylists_[selectedPlaylist_];
+            const int fromIndex = id - RID_TRACK_DRAG_BASE;
+            if (playlist.kind > 0 && fromIndex >= 0 &&
+                fromIndex < static_cast<int>(playlist.tracks.size())) {
+                trackDragPlaylist_ = selectedPlaylist_;
+                trackDragFrom_ = fromIndex;
+                trackDragTarget_ = fromIndex;
+                trackDragStartY_ = y;
+                trackDragArmed_ = true;
+            }
+        }
+        pressedId_ = 0;
+        return;
+    }
+    if (id >= RID_PLAY_TRACK_BASE && id < RID_PLAY_TRACK_BASE + trackCount() &&
+        !playlistReorderBusy_ && screen_ == SCR_PLAYLIST && accountLibraryLoaded_ &&
+        selectedPlaylist_ >= 0 &&
+        selectedPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
+        const Playlist& playlist = accountPlaylists_[selectedPlaylist_];
+        if (playlist.kind > 0) {
+            const float rowsTop = lastListTop_ - scrollY();
+            const int pos = static_cast<int>(
+                std::floor((static_cast<float>(y) - rowsTop) / 58.f));
+            if (pos >= 0 && pos < static_cast<int>(playlist.tracks.size()) &&
+                playlist.tracks[pos] == id - RID_PLAY_TRACK_BASE) {
+                trackDragPlaylist_ = selectedPlaylist_;
+                trackDragFrom_ = pos;
+                trackDragTarget_ = pos;
+                trackDragStartY_ = y;
+                trackDragArmed_ = true;
+            }
+        }
+    }
     {
         const auto dragIt = pinnedOpenRegionKeys_.find(id);
         if (dragIt != pinnedOpenRegionKeys_.end()) {
@@ -4523,6 +4935,27 @@ void App::mouseDown(int x, int y) {
 void App::mouseUp(int x, int y) {
     mouseX_ = x;
     mouseY_ = y;
+    if (authClosing_) {
+        pressedId_ = 0;
+        updateHover();
+        return;
+    }
+    if (trackDragArmed_ || trackDragActive_) {
+        const bool moved = trackDragActive_;
+        const int playlistIndex = trackDragPlaylist_;
+        const int from = trackDragFrom_;
+        const int to = trackDragCurrent_;
+        cancelTrackDrag();
+        if (moved && playlistIndex == selectedPlaylist_ && from >= 0 && to >= 0 &&
+            from != to) {
+            requestPlaylistReorder(playlistIndex, from, to);
+        }
+        if (moved) pressedId_ = 0;
+        if (moved || pressedId_ == 0) {
+            updateHover();
+            return;
+        }
+    }
     if (pinDragArmed_ || pinDragActive_) {
         if (pinDragActive_) {
             finishPinnedDrag(true);
@@ -4568,14 +5001,15 @@ void App::mouseUp(int x, int y) {
 }
 
 void App::mouseWheel(int delta) {
-    if (anyOverlayClosing() || addDialogMode_ != 0 || contextMenuKind_ != 0 ||
+    if (authOverlay_ || anyOverlayClosing() || addDialogMode_ != 0 || contextMenuKind_ != 0 ||
         waveRenameOpen_) return;
     if (newPlaylistOpen_) return;
     if (trackMenuIndex_ >= 0 && trackMenuPage_ == 1) {
         const int maxScroll =
             std::max(0, static_cast<int>(accountPlaylists_.size()) - 8);
-        trackMenuScroll_ =
-            std::clamp(trackMenuScroll_ - (delta / 120), 0, maxScroll);
+        int steps = delta / 120;
+        if (steps == 0 && delta != 0) steps = delta > 0 ? 1 : -1;
+        trackMenuScroll_ = std::clamp(trackMenuScroll_ - steps, 0, maxScroll);
         return;
     }
     if (trackMenuIndex_ >= 0) return;
@@ -4634,7 +5068,15 @@ void App::keyDown(int vk) {
     }
     const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
     if (authOverlay_) {
-        if (ctrl && vk == 'V') pasteAuthFromClipboard();
+        if (authClosing_) return;
+        if (ctrl && vk == 'V') {
+            pasteAuthFromClipboard();
+        } else if (ctrl && vk == 'C' && authDeviceActive_) {
+            if (copyAuthCode()) {
+                authCopiedAt_ = now_;
+                toast("Код скопирован");
+            }
+        }
         return;
     }
     if (anyOverlayClosing()) {
@@ -4781,6 +5223,7 @@ void App::keyDown(int vk) {
 }
 
 void App::mediaKey(int vk) {
+    if (!hasAccount()) return;
     if (vk == VK_MEDIA_NEXT_TRACK || vk == VK_F8) {
         nextTrack(false);
     } else if (vk == VK_MEDIA_PREV_TRACK || vk == VK_F7) {
@@ -4793,6 +5236,7 @@ void App::mediaKey(int vk) {
 }
 
 void App::charInput(wchar_t ch) {
+    if (authOverlay_) return;
     if (anyOverlayClosing()) {
         const bool typingTarget =
             (newPlaylistOpen_ && !trackMenuClosing_) ||
@@ -4854,6 +5298,7 @@ void App::focusLost() {
         pinDragReordered_ = false;
         pinDragKey_.clear();
     }
+    cancelTrackDrag();
 }
 
 void App::selfTest(std::string& out) {
@@ -4864,7 +5309,7 @@ void App::selfTest(std::string& out) {
         if (!ok) ++failures;
     };
     const auto& tracks = allTracks();
-    check(tracks.size() >= 12, "real catalog has enough tracks");
+    check(tracks.size() >= 12, "track catalog is populated");
     bool idsOk = true;
     for (const auto& t : tracks) {
         if (t.id.empty() || t.title.empty() || t.artist.empty() || t.duration <= 0 || t.yandexId.empty())
@@ -4875,53 +5320,11 @@ void App::selfTest(std::string& out) {
         }
     }
     check(idsOk, "tracks carry real Yandex Music ids and metadata");
-    std::vector<uint8_t> allLiked(tracks.size(), 1);
-    check(static_cast<int>(filteredLiked(allLiked, "", 0).size()) == static_cast<int>(tracks.size()),
-          "empty filter lists the whole liked playlist");
-    bool filtersOk = true;
-    for (int f = 1; f < static_cast<int>(playlistFilters().size()); ++f) {
-        if (filteredLiked(allLiked, "", f).empty()) filtersOk = false;
-    }
-    check(filtersOk, "every playlist filter has real tracks");
-    auto pink = filteredLiked(allLiked, "pink", 0);
-    check(std::find(pink.begin(), pink.end(), findTrack("break-it-off")) != pink.end(),
-          "search folds Latin case");
-    auto noch = filteredLiked(allLiked, "НОЧЬ", 0);
-    check(std::find(noch.begin(), noch.end(), findTrack("noch-mylancore")) != noch.end(),
-          "search folds Cyrillic case");
-    check(filteredLiked(allLiked, "zzzz-no-such-track", 0).empty(), "search returns empty for miss");
-    const std::vector<std::string> expectedFilters = {
-        "Всё", "Бодрое", "Электроника", "Рэп и хип-хоп", "Весёлое", "Танцевальная", "Поп", "Грустное"};
-    check(playlistFilters() == expectedFilters && likedFilters().size() == expectedFilters.size() &&
-              filteredLiked(allLiked, "", 7).size() == likedFilters()[7].tracks.size(),
-          "official Yandex liked categories");
-    Prefs none;
-    check(static_cast<int>(waveQueue(none).size()) == static_cast<int>(tracks.size()),
-          "empty wave prefs keep the full catalog");
-    Prefs sleepy;
-    sleepy.act = 4;
-    sleepy.mood = 2;
-    bool relaxed = false;
-    auto sleepyIds = waveQueue(sleepy, &relaxed);
-    bool match = !sleepyIds.empty();
-    for (int id : sleepyIds) {
-        if (!trackMatchesPref(tracks[id], 0, 4) || !trackMatchesPref(tracks[id], 2, 2)) match = false;
-    }
-    check(match && !relaxed, "strict wave settings select matching tracks");
-    Prefs odd;
-    odd.act = 4;
-    odd.chr = 2;
-    odd.mood = 1;
-    odd.lang = 1;
-    auto oddIds = waveQueue(odd, &relaxed);
-    check(!oddIds.empty() && relaxed, "impossible wave settings fall back to a non-empty queue");
+    check(std::all_of(liked_.begin(), liked_.end(), [](uint8_t value) { return value == 0; }),
+          "no favorites before account login");
+    check(accountPlaylists_.empty() && accountLikedOrder_.empty(),
+          "account library starts empty");
     check(formatTime(154) == "02:34" && formatTime(61) == "01:01", "time formatting");
-    check(queue_.size() == tracks.size() && queueIndex_ == 0 && current_ == myWaveIds()[0] &&
-              queue_.size() >= myWaveIds().size(),
-          "initial wave queue starts with Yandex My Wave recommendations");
-    check(liked_.size() == tracks.size() && likedTrackIds().size() > 600 &&
-              liked_[findTrack("rivet-gun")] == 0,
-          "favorites come from the signed-in Yandex Music account");
     out = lines;
     if (failures == 0) out += "selftest: PASS\n";
     else out += "selftest: " + std::to_string(failures) + " failure(s)\n";

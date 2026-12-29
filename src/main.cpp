@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "renderer.h"
+#include "smtc.h"
 
 #include <dwmapi.h>
 #include <mmsystem.h>
@@ -25,6 +26,351 @@ struct Runtime {
 
 Runtime* g_rt = nullptr;
 
+constexpr UINT kTrayIconId = 1;
+constexpr UINT kTrayCallbackMsg = WM_APP + 21;
+constexpr int kTrayWidth = 232;
+constexpr int kTrayHeight = 154;
+
+enum TrayButton {
+    TRAY_PREV = 0,
+    TRAY_PLAY_PAUSE = 1,
+    TRAY_NEXT = 2,
+    TRAY_OPEN = 3,
+    TRAY_CLOSE = 4
+};
+
+HINSTANCE g_instance = nullptr;
+HWND g_trayWnd = nullptr;
+bool g_trayRegistered = false;
+bool g_trayHidden = false;
+bool g_trayIconAdded = false;
+bool g_exitRequested = false;
+bool g_trayMouseTracking = false;
+bool g_trayLastPlaying = false;
+int g_trayHover = -1;
+UINT g_taskbarCreatedMsg = 0;
+
+bool trayIsPlaying() {
+    return g_rt && g_rt->initOk && g_rt->app.isPlaying();
+}
+
+void trayButtonRect(int id, RECT& r) {
+    switch (id) {
+        case TRAY_PREV: SetRect(&r, 57, 20, 87, 50); break;
+        case TRAY_PLAY_PAUSE: SetRect(&r, 97, 16, 135, 54); break;
+        case TRAY_NEXT: SetRect(&r, 145, 20, 175, 50); break;
+        case TRAY_OPEN: SetRect(&r, 16, 70, 216, 104); break;
+        case TRAY_CLOSE: SetRect(&r, 16, 110, 216, 144); break;
+        default: SetRectEmpty(&r); break;
+    }
+}
+
+int trayButtonAt(int x, int y) {
+    RECT r{};
+    for (int id = TRAY_PREV; id <= TRAY_CLOSE; ++id) {
+        trayButtonRect(id, r);
+        POINT pt{x, y};
+        if (PtInRect(&r, pt)) return id;
+    }
+    return -1;
+}
+
+void trayApplyRegion(HWND hwnd) {
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    HRGN region = CreateRoundRectRgn(0, 0, rc.right + 1, rc.bottom + 1, 18, 18);
+    if (region) SetWindowRgn(hwnd, region, TRUE);
+}
+
+void trayHidePopup() {
+    if (g_trayWnd && IsWindowVisible(g_trayWnd)) ShowWindow(g_trayWnd, SW_HIDE);
+    g_trayHover = -1;
+    g_trayMouseTracking = false;
+}
+
+bool trayAddIcon(HWND owner) {
+    if (!owner || g_trayIconAdded) return g_trayIconAdded;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = owner;
+    nid.uID = kTrayIconId;
+    nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    nid.uCallbackMessage = kTrayCallbackMsg;
+    nid.hIcon = LoadIconW(g_instance, MAKEINTRESOURCEW(1));
+    if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    lstrcpynW(nid.szTip, L"Ymaui", static_cast<int>(std::size(nid.szTip)));
+    g_trayIconAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+#ifdef YMAUI_CONSOLE
+    if (!g_trayIconAdded) {
+        std::fprintf(stderr, "[tray] NIM_ADD failed err=%lu icon=%p\n", GetLastError(),
+                     static_cast<void*>(nid.hIcon));
+    }
+#endif
+    return g_trayIconAdded;
+}
+
+void trayRemoveIcon(HWND owner) {
+    if (!owner || !g_trayIconAdded) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = owner;
+    nid.uID = kTrayIconId;
+    Shell_NotifyIconW(NIM_DELETE, &nid);
+    g_trayIconAdded = false;
+}
+
+void trayHideToTray(HWND hwnd) {
+    if (!hwnd || g_trayHidden) return;
+    if (!trayAddIcon(hwnd)) return;
+    g_trayHidden = true;
+    trayHidePopup();
+    ShowWindow(hwnd, SW_HIDE);
+}
+
+void trayRestoreWindow(HWND hwnd) {
+    if (!hwnd) return;
+    trayHidePopup();
+    trayRemoveIcon(hwnd);
+    g_trayHidden = false;
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    else ShowWindow(hwnd, SW_SHOW);
+    SetForegroundWindow(hwnd);
+}
+
+LRESULT CALLBACK trayWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_CREATE:
+            trayApplyRegion(hwnd);
+            g_trayLastPlaying = trayIsPlaying();
+            SetTimer(hwnd, 1, 200, nullptr);
+            return 0;
+        case WM_SIZE:
+            trayApplyRegion(hwnd);
+            return 0;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_MOUSEMOVE: {
+            const int x = static_cast<short>(LOWORD(lp));
+            const int y = static_cast<short>(HIWORD(lp));
+            const int hit = trayButtonAt(x, y);
+            if (hit != g_trayHover) {
+                g_trayHover = hit;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            if (!g_trayMouseTracking) {
+                TRACKMOUSEEVENT tme{};
+                tme.cbSize = sizeof(tme);
+                tme.dwFlags = TME_LEAVE;
+                tme.hwndTrack = hwnd;
+                TrackMouseEvent(&tme);
+                g_trayMouseTracking = true;
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            g_trayMouseTracking = false;
+            g_trayHover = -1;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        case WM_LBUTTONUP: {
+            const int x = static_cast<short>(LOWORD(lp));
+            const int y = static_cast<short>(HIWORD(lp));
+            const int hit = trayButtonAt(x, y);
+            if (hit < 0) return 0;
+            if (hit == TRAY_PREV) {
+                if (g_rt && g_rt->initOk) g_rt->app.mediaKey(VK_MEDIA_PREV_TRACK);
+            } else if (hit == TRAY_PLAY_PAUSE) {
+                if (g_rt && g_rt->initOk) g_rt->app.mediaKey(VK_MEDIA_PLAY_PAUSE);
+            } else if (hit == TRAY_NEXT) {
+                if (g_rt && g_rt->initOk) g_rt->app.mediaKey(VK_MEDIA_NEXT_TRACK);
+            } else if (hit == TRAY_OPEN) {
+                trayRestoreWindow(g_rt ? g_rt->hwnd : nullptr);
+                return 0;
+            } else if (hit == TRAY_CLOSE) {
+                HWND mainWnd = g_rt ? g_rt->hwnd : nullptr;
+                g_exitRequested = true;
+                trayHidePopup();
+                trayRemoveIcon(mainWnd);
+                if (mainWnd) PostMessageW(mainWnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) trayHidePopup();
+            return 0;
+        case WM_TIMER: {
+            const bool playing = trayIsPlaying();
+            if (playing != g_trayLastPlaying) {
+                g_trayLastPlaying = playing;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+        case WM_KEYDOWN:
+            if (wp == VK_ESCAPE) trayHidePopup();
+            return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                SetCursor(LoadCursorW(nullptr, trayButtonAt(pt.x, pt.y) >= 0 ? IDC_HAND : IDC_ARROW));
+                return TRUE;
+            }
+            break;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            HDC dc = BeginPaint(hwnd, &ps);
+            RECT rc{};
+            GetClientRect(hwnd, &rc);
+            const int w = rc.right;
+            const int h = rc.bottom;
+            HDC mem = CreateCompatibleDC(dc);
+            HBITMAP bitmap = CreateCompatibleBitmap(dc, w, h);
+            HGDIOBJ oldBitmap = SelectObject(mem, bitmap);
+            HBRUSH bg = CreateSolidBrush(RGB(26, 26, 29));
+            FillRect(mem, &rc, bg);
+            DeleteObject(bg);
+            HPEN border = CreatePen(PS_SOLID, 1, RGB(58, 58, 64));
+            HGDIOBJ oldPen = SelectObject(mem, border);
+            HGDIOBJ oldBrush = SelectObject(mem, GetStockObject(NULL_BRUSH));
+            RoundRect(mem, 0, 0, w, h, 18, 18);
+            SelectObject(mem, GetStockObject(NULL_PEN));
+            auto fillRound = [&](const RECT& r, COLORREF color, bool circle) {
+                HBRUSH brush = CreateSolidBrush(color);
+                HGDIOBJ old = SelectObject(mem, brush);
+                if (circle) Ellipse(mem, r.left, r.top, r.right, r.bottom);
+                else RoundRect(mem, r.left, r.top, r.right, r.bottom, 18, 18);
+                SelectObject(mem, old);
+                DeleteObject(brush);
+            };
+            auto drawTriangle = [&](const POINT* points, COLORREF color) {
+                HBRUSH brush = CreateSolidBrush(color);
+                HGDIOBJ old = SelectObject(mem, brush);
+                Polygon(mem, points, 3);
+                SelectObject(mem, old);
+                DeleteObject(brush);
+            };
+            RECT r{};
+            for (int id = TRAY_PREV; id <= TRAY_NEXT; ++id) {
+                trayButtonRect(id, r);
+                const bool playButton = id == TRAY_PLAY_PAUSE;
+                const bool hovered = g_trayHover == id;
+                COLORREF color = playButton ? (hovered ? RGB(255, 255, 106) : RGB(255, 238, 43))
+                                            : (hovered ? RGB(47, 47, 53) : RGB(35, 35, 39));
+                fillRound(r, color, true);
+                const int cx = (r.left + r.right) / 2;
+                const int cy = (r.top + r.bottom) / 2;
+                COLORREF ink = playButton ? RGB(11, 11, 12) : RGB(241, 237, 240);
+                if (id == TRAY_PREV) {
+                    RECT bar{cx - 7, cy - 6, cx - 4, cy + 6};
+                    HBRUSH brush = CreateSolidBrush(ink);
+                    FillRect(mem, &bar, brush);
+                    DeleteObject(brush);
+                    POINT pts[3] = {{cx - 3, cy}, {cx + 6, cy - 6}, {cx + 6, cy + 6}};
+                    drawTriangle(pts, ink);
+                } else if (id == TRAY_NEXT) {
+                    RECT bar{cx + 4, cy - 6, cx + 7, cy + 6};
+                    HBRUSH brush = CreateSolidBrush(ink);
+                    FillRect(mem, &bar, brush);
+                    DeleteObject(brush);
+                    POINT pts[3] = {{cx + 3, cy}, {cx - 6, cy - 6}, {cx - 6, cy + 6}};
+                    drawTriangle(pts, ink);
+                } else if (g_trayLastPlaying) {
+                    RECT bar1{cx - 6, cy - 6, cx - 2, cy + 6};
+                    RECT bar2{cx + 2, cy - 6, cx + 6, cy + 6};
+                    HBRUSH brush = CreateSolidBrush(ink);
+                    FillRect(mem, &bar1, brush);
+                    FillRect(mem, &bar2, brush);
+                    DeleteObject(brush);
+                } else {
+                    POINT pts[3] = {{cx - 4, cy - 6}, {cx - 4, cy + 6}, {cx + 7, cy}};
+                    drawTriangle(pts, ink);
+                }
+            }
+            {
+                HBRUSH separator = CreateSolidBrush(RGB(46, 46, 52));
+                RECT line{16, 63, 216, 64};
+                FillRect(mem, &line, separator);
+                DeleteObject(separator);
+            }
+            HFONT font = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+            HGDIOBJ oldFont = SelectObject(mem, font);
+            SetBkMode(mem, TRANSPARENT);
+            trayButtonRect(TRAY_OPEN, r);
+            fillRound(r, g_trayHover == TRAY_OPEN ? RGB(255, 255, 106) : RGB(255, 238, 43), false);
+            SetTextColor(mem, RGB(11, 11, 12));
+            DrawTextW(mem, L"Открыть", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            trayButtonRect(TRAY_CLOSE, r);
+            fillRound(r, g_trayHover == TRAY_CLOSE ? RGB(52, 52, 58) : RGB(36, 36, 40), false);
+            SetTextColor(mem, RGB(255, 180, 168));
+            DrawTextW(mem, L"Закрыть", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(mem, oldFont);
+            DeleteObject(font);
+            SelectObject(mem, oldBrush);
+            SelectObject(mem, oldPen);
+            DeleteObject(border);
+            BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, oldBitmap);
+            DeleteObject(bitmap);
+            DeleteDC(mem);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_DESTROY:
+            KillTimer(hwnd, 1);
+            g_trayWnd = nullptr;
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void trayCreatePopup() {
+    if (g_trayWnd) return;
+    if (!g_trayRegistered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = trayWindowProc;
+        wc.hInstance = g_instance;
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"YmauiTrayPopup";
+        if (RegisterClassExW(&wc)) g_trayRegistered = true;
+        else if (GetLastError() == ERROR_CLASS_ALREADY_EXISTS) g_trayRegistered = true;
+        else return;
+    }
+    g_trayWnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"YmauiTrayPopup", L"",
+                                WS_POPUP, 0, 0, kTrayWidth, kTrayHeight, nullptr, nullptr,
+                                g_instance, nullptr);
+}
+
+void trayShowPopup() {
+    trayCreatePopup();
+    if (!g_trayWnd) return;
+    POINT pt{};
+    GetCursorPos(&pt);
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int x = pt.x - kTrayWidth / 2;
+    int y = pt.y - kTrayHeight - 12;
+    if (x < work.left + 8) x = work.left + 8;
+    if (x + kTrayWidth > work.right - 8) x = work.right - 8 - kTrayWidth;
+    if (y < work.top + 8) y = work.top + 8;
+    if (y + kTrayHeight > work.bottom - 8) y = work.bottom - 8 - kTrayHeight;
+    g_trayLastPlaying = trayIsPlaying();
+    g_trayHover = -1;
+    ShowWindow(g_trayWnd, SW_SHOWNORMAL);
+    SetWindowPos(g_trayWnd, HWND_TOPMOST, x, y, kTrayWidth, kTrayHeight, SWP_SHOWWINDOW);
+    SetForegroundWindow(g_trayWnd);
+    InvalidateRect(g_trayWnd, nullptr, FALSE);
+}
+
 std::string toUtf8(const std::wstring& w) {
     if (w.empty()) return {};
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr,
@@ -44,6 +390,13 @@ std::wstring exeDirectory() {
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     Runtime* rt = reinterpret_cast<Runtime*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (g_taskbarCreatedMsg && msg == g_taskbarCreatedMsg) {
+        if (g_trayHidden) {
+            g_trayIconAdded = false;
+            trayAddIcon(hwnd);
+        }
+        return 0;
+    }
     switch (msg) {
         case WM_NCCREATE:
             return DefWindowProcW(hwnd, msg, wp, lp);
@@ -63,8 +416,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_SIZE: {
             if (!rt) return 0;
+            if (wp == SIZE_MINIMIZED) {
+                if (!g_trayHidden) trayHideToTray(hwnd);
+                return 0;
+            }
             const int w = LOWORD(lp), h = HIWORD(lp);
-            if (wp == SIZE_MINIMIZED || w <= 0 || h <= 0) return 0;
+            if (w <= 0 || h <= 0) return 0;
             if (rt->initOk) {
                 rt->renderer.resize(w, h);
                 rt->app.resize(w, h);
@@ -116,6 +473,56 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (rt && rt->initOk) rt->app.mediaKey(static_cast<int>(wp));
             return 0;
         }
+        case WM_YMAUI_SMTC_BUTTON: {
+            if (rt && rt->initOk) {
+                switch (wp) {
+                    case SMTC_BUTTON_PLAY:
+                        rt->app.setPlaying(true);
+                        break;
+                    case SMTC_BUTTON_PAUSE:
+                        rt->app.setPlaying(false);
+                        break;
+                    case SMTC_BUTTON_TOGGLE_PLAY_PAUSE:
+                        rt->app.mediaKey(VK_MEDIA_PLAY_PAUSE);
+                        break;
+                    case SMTC_BUTTON_NEXT:
+                        rt->app.mediaKey(VK_MEDIA_NEXT_TRACK);
+                        break;
+                    case SMTC_BUTTON_PREVIOUS:
+                        rt->app.mediaKey(VK_MEDIA_PREV_TRACK);
+                        break;
+                    case SMTC_BUTTON_STOP:
+                        rt->app.mediaKey(VK_MEDIA_STOP);
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return 0;
+        }
+        case kTrayCallbackMsg: {
+            const UINT event = LOWORD(lp);
+            if (event == WM_LBUTTONUP || event == WM_RBUTTONUP) {
+                trayShowPopup();
+            } else if (event == WM_LBUTTONDBLCLK) {
+                trayRestoreWindow(g_rt ? g_rt->hwnd : nullptr);
+            }
+            return 0;
+        }
+        case WM_SYSCOMMAND: {
+            if ((wp & 0xFFF0) == SC_MINIMIZE) {
+                trayHideToTray(hwnd);
+                return 0;
+            }
+            break;
+        }
+        case WM_CLOSE: {
+            if (!g_exitRequested) {
+                trayHideToTray(hwnd);
+                if (g_trayHidden) return 0;
+            }
+            break;
+        }
         case WM_APPCOMMAND: {
             if (rt && rt->initOk) {
                 const int cmd = GET_APPCOMMAND_LPARAM(lp);
@@ -166,6 +573,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
         case WM_DESTROY:
+            trayHidePopup();
+            trayRemoveIcon(hwnd);
+            if (g_trayWnd) {
+                DestroyWindow(g_trayWnd);
+                g_trayWnd = nullptr;
+            }
             PostQuitMessage(0);
             return 0;
         default:
@@ -214,6 +627,8 @@ int runApp(HINSTANCE instance) {
         if (argv) LocalFree(argv);
         return out.find("FAIL") == std::string::npos ? 0 : 1;
     }
+    g_instance = instance;
+    g_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -263,6 +678,12 @@ int runApp(HINSTANCE instance) {
         return 2;
     }
     rt.app.init(rt.renderer, baseDir);
+    {
+        const bool smtcOk = smtcInit(hwnd);
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[smtc] init=%d\n", smtcOk ? 1 : 0);
+#endif
+    }
     rt.initOk = true;
     rt.app.resize(rt.renderer.width(), rt.renderer.height());
     static const UINT mediaKeys[] = {VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_MEDIA_PLAY_PAUSE,
@@ -297,15 +718,20 @@ int runApp(HINSTANCE instance) {
             DispatchMessageW(&msg);
         }
         if (!running) break;
-        if (IsIconic(hwnd)) {
-            // No frames while minimized, not even a timer wake-up.
-            WaitMessage();
-            continue;
-        }
         const auto now = Clock::now();
         const bool focused = GetForegroundWindow() == hwnd;
+        const bool hidden = IsIconic(hwnd) || !IsWindowVisible(hwnd);
+        const bool fading = rt.app.audioFadeActive();
+        const bool authAnim = rt.app.authAnimating();
         const int preferredFps = rt.app.preferredFps();
-        const double targetInterval = focused ? 1.0 / preferredFps : 1.0 / 10.0;
+        double targetInterval = focused ? 1.0 / preferredFps : 1.0 / 10.0;
+        if (hidden) {
+            targetInterval = (fading || authAnim)
+                                 ? 1.0 / 60.0
+                                 : (rt.app.isPlaying() ? 1.0 / 30.0 : 0.2);
+        } else if (fading || authAnim) {
+            targetInterval = 1.0 / preferredFps;
+        }
         const double since = std::chrono::duration<double>(now - last).count();
         if (haveLast && since < targetInterval) {
             const double remainMs = (targetInterval - since) * 1000.0;
@@ -326,7 +752,11 @@ int runApp(HINSTANCE instance) {
         double dt = std::chrono::duration<double>(now - last).count();
         last = now;
         haveLast = true;
-        dt = std::clamp(dt, 0.0001, 0.1);
+        dt = std::clamp(dt, 0.0001, hidden ? 0.25 : 0.1);
+        if (hidden) {
+            rt.app.tick(t, dt);
+            continue;
+        }
         RECT client{};
         GetClientRect(hwnd, &client);
         const int cw = client.right - client.left;
@@ -354,6 +784,7 @@ int runApp(HINSTANCE instance) {
     }
     timeEndPeriod(1);
     for (UINT key : mediaKeys) UnregisterHotKey(hwnd, key);
+    smtcShutdown();
     rt.app.shutdown();
     rt.initOk = false;
     rt.renderer.shutdown();

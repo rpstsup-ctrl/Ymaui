@@ -739,6 +739,7 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     if (alpha > 0.55f) addRegion(RID_WAVE_FILTER_CLEAR, expanded(closeRect, 5.f), CUR_HAND);
 }
 
+
 void App::drawWave(Renderer& r) {
     const float sw = sidebarW();
     const float mainX = sw;
@@ -796,14 +797,40 @@ void App::drawWave(Renderer& r) {
              rgba(0x000000, 0.38f), 20.f);
     r.addBox(2, Rect{coverRect.x - 7.f, coverRect.y + 24.f, coverRect.w + 14.f, coverRect.h},
              rgba(0x000000, 0.22f), 26.f);
-    const float revealT = clampf(static_cast<float>((now_ - coverSwapAt_) / 0.38), 0.f, 1.f);
-    const float reveal = 0.025f + 0.975f * revealT * revealT * (3.f - 2.f * revealT);
+    if (current_ != coverShownTrack_) {
+        coverFadeFrom_ = coverShownTrack_;
+        coverShownTrack_ = current_;
+    }
     ensureCover(current_);
-    if (r.hasCoverImage(current_)) {
-        r.addImage(2, coverRect, current_, 13.f, reveal, 1.f);
+    if (coverAnimationEnabled_) {
+        const float revealT = clampf(static_cast<float>((now_ - coverSwapAt_) / 0.38), 0.f, 1.f);
+        const float reveal = 0.025f + 0.975f * revealT * revealT * (3.f - 2.f * revealT);
+        if (r.hasCoverImage(current_)) {
+            r.addImage(2, coverRect, current_, 13.f, reveal, 1.f);
+        } else {
+            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, reveal,
+                       1.f, 0.8f);
+        }
     } else {
-        r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, reveal, 1.f,
-                   0.8f);
+        // When the generated reveal is off, crossfade smoothly from the previous cover.
+        const float fadeT = clampf(static_cast<float>((now_ - coverSwapAt_) / 0.28), 0.f, 1.f);
+        const float fade = fadeT * fadeT * (3.f - 2.f * fadeT);
+        const int previous = coverFadeFrom_;
+        if (previous >= 0 && previous < trackCount() && previous != current_ && fade < 0.999f) {
+            const Track& prev = track(previous);
+            ensureCover(previous);
+            if (r.hasCoverImage(previous)) {
+                r.addImage(2, coverRect, previous, 13.f, 1.f, 1.f - fade);
+            } else {
+                r.artCover(2, coverRect, prev.art, prev.pal, now_, 13.f, 1.f, 1.f - fade, 0.8f);
+            }
+        }
+        if (r.hasCoverImage(current_)) {
+            r.addImage(2, coverRect, current_, 13.f, 1.f, fade);
+        } else {
+            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, 1.f, fade,
+                       0.8f);
+        }
     }
     addRegion(RID_WAVE_COVER, coverRect, CUR_HAND);
 
@@ -914,28 +941,48 @@ void App::drawWave(Renderer& r) {
 
 }
 
-void App::drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool narrow) {
+void App::drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool narrow,
+                       int playlistPos, bool dragging) {
     const Track& t = track(trackIndex);
     ensureCover(trackIndex);
     const int playId = RID_PLAY_TRACK_BASE + trackIndex;
     const int likeId = RID_LIKE_TRACK_BASE + trackIndex;
     const int moreId = RID_TRACK_MORE_BASE + trackIndex;
+    const int dragId = playlistPos >= 0 ? RID_TRACK_DRAG_BASE + playlistPos : 0;
     const float h = hoverAmt(playId);
     const float hl = hoverAmt(likeId);
     const float hm = hoverAmt(moreId);
-    const float hh = std::max({h, hl, hm});
+    const float hd = dragId ? hoverAmt(dragId) : 0.f;
+    const float hh = std::max({h, hl, hm, hd});
     const bool cur = trackIndex == current_;
     const bool showCoverState = cur || hh > 0.12f;
-    if (cur) {
+    if (dragging) {
+        r.addShape(layer, row, 12.f, rgba(0xffffff, 0.08f), rgba(0xffffff, 0.045f), 1.f,
+                   rgba(0xffe500, 0.32f));
+    } else if (cur) {
         r.addBox(layer, row, rgba(0x18181b, 0.94f), 12.f);
         r.addOutline(layer, row, 12.f, rgba(0xffffff, 0.055f), 1.f);
     } else if (hh > 0.01f) {
         r.addBox(layer, row, rgba(0x18181b, 0.8f * hh), 12.f);
     }
     addRegion(playId, row, CUR_HAND);
+    const float shift = playlistPos >= 0 ? 30.f : 0.f;
+    if (dragId) {
+        const float gripHover = std::max(hoverAmt(playId), hd);
+        const float gripA = std::max(gripHover * 0.45f, dragging ? 0.7f : 0.f);
+        if (gripA > 0.01f) {
+            const Col grip = rgba(0xffffff, gripA);
+            for (int g = 0; g < 3; ++g) {
+                r.addBox(layer,
+                         Rect{row.x + 15.f, row.cy() - 4.7f + static_cast<float>(g) * 4.f, 6.f, 1.4f},
+                         grip);
+            }
+        }
+        addRegion(dragId, Rect{row.x, row.y, 36.f, row.h}, CUR_HAND);
+    }
 
     const float coverS = narrow ? 44.f : 46.f;
-    const Rect cov{row.x + 6.f, row.cy() - coverS * 0.5f, coverS, coverS};
+    const Rect cov{row.x + 6.f + shift, row.cy() - coverS * 0.5f, coverS, coverS};
     const float sc = 1.f + 0.035f * h;
     const Rect cc = expanded(cov, coverS * (sc - 1.f) * 0.5f);
     if (r.hasCoverImage(trackIndex)) {
@@ -949,7 +996,7 @@ void App::drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool na
     const float durX = moreRect.x - 12.f - durW;
     const float likeCX = durX - 22.f;
     const Rect likeRect{likeCX - 16.f, row.cy() - 16.f, 32.f, 32.f};
-    const float copyX = row.x + 6.f + coverS + 12.f;
+    const float copyX = row.x + 6.f + shift + coverS + 12.f;
     const float copyMax = std::max(48.f, (likeRect.x - 8.f) - copyX);
     const float exW = t.explicitFlag ? 26.f : 0.f;
     const float titleSize = narrow ? 14.2f : 15.f;
@@ -1184,8 +1231,9 @@ void App::drawLiked(Renderer& r) {
     const float titleY = top + 20.f;
     drawPageTitle(r, 1, infoX, titleY, "Мне нравится", titleSize, infoW);
     const float titleBlock = titleSize * 1.28f;
-    r.addText(1, infoX, titleY + titleBlock + 3.f,
-              accountName_.empty() ? "Демо-каталог" : accountName_, 13.5f, rgba(0xa7a3a0));
+    if (!accountName_.empty()) {
+        r.addText(1, infoX, titleY + titleBlock + 3.f, accountName_, 13.5f, rgba(0xa7a3a0));
+    }
 
     const float actionsY = std::max(top + coverSize - 46.f, titleY + titleBlock + 32.f);
     const float lfs = 14.5f;
@@ -1474,11 +1522,34 @@ void App::drawPlaylist(Renderer& r) {
                      loading ? "Загружаю плейлист…" : "Нет доступных треков", 15.f,
                      rgba(0x8d8a88));
     } else {
+        const bool reorderable =
+            accountLibraryLoaded_ && selectedPlaylist_ >= 0 &&
+            selectedPlaylist_ < static_cast<int>(accountPlaylists_.size()) &&
+            accountPlaylists_[selectedPlaylist_].kind > 0;
+        const bool dragAnimated = trackDragActive_ && trackDragPlaylist_ == selectedPlaylist_ &&
+                                  static_cast<int>(trackDragRowKeys_.size()) == n;
+        const float ease = 1.f - std::exp(-static_cast<float>(dt_) * 13.f);
         for (int i = 0; i < n; ++i) {
-            const float ry = rowsTop + static_cast<float>(i) * rowH;
+            const float targetY = rowsTop + static_cast<float>(i) * rowH;
+            float ry = targetY;
+            if (dragAnimated) {
+                const int key = trackDragRowKeys_[i];
+                auto it = trackDragRowY_.find(key);
+                if (it == trackDragRowY_.end()) {
+                    trackDragRowY_[key] = targetY;
+                } else {
+                    it->second += (targetY - it->second) * ease;
+                    ry = it->second;
+                }
+            }
             if (ry + rowH < -4.f) continue;
-            if (ry > static_cast<float>(height_) + 4.f) break;
-            drawTrackRow(r, 1, pl.tracks[i], Rect{x, ry, contentW, 56.f}, false);
+            if (ry > static_cast<float>(height_) + 4.f) {
+                if (!dragAnimated) break;
+                continue;
+            }
+            const bool dragging = dragAnimated && i == trackDragCurrent_;
+            drawTrackRow(r, 1, pl.tracks[i], Rect{x, ry, contentW, 56.f}, false,
+                         reorderable ? i : -1, dragging);
         }
     }
     maxScroll_ = std::max(0.f, contentRowsTop + static_cast<float>(n) * rowH + 36.f -
@@ -1923,6 +1994,7 @@ void App::drawGeneralSettings(Renderer& r) {
         y += 56.f;
     };
     toggleRow("Анимация появления", !disableIntroAnimation_, RID_SETTINGS_INTRO);
+    toggleRow("Анимация появления обложки", coverAnimationEnabled_, RID_SETTINGS_COVER_ANIM);
     toggleRow("Вибрация волны", waveVibrationEnabled_, RID_SETTINGS_VIBRATION);
 
     y += 10.f;
@@ -2049,44 +2121,79 @@ void App::drawGeneralSettings(Renderer& r) {
 void App::drawAuth(Renderer& r) {
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
-    r.addBox(8, Rect{0.f, 0.f, W, H}, rgba(0x050506, 0.84f));
     addRegion(RID_AUTH_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    const float ease = easeOutCubic(clampf(authAnim_, 0.f, 1.f));
+    if (ease <= 0.003f) return;
+    r.setGlobalAlpha(ease);
+    r.addBox(8, Rect{0.f, 0.f, W, H}, rgba(0x050506, 0.84f));
     const float pw = std::min(640.f, W - 40.f);
-    const float ph = std::min(430.f, H - 40.f);
+    const float ph = std::min(520.f, H - 40.f);
     const float x = (W - pw) * 0.5f;
-    const float y = (H - ph) * 0.5f;
+    const float y = (H - ph) * 0.5f + (1.f - ease) * 16.f;
+    const bool previousSuppressed = regionsSuppressed_;
+    if (authClosing_) regionsSuppressed_ = true;
     r.addShape(8, Rect{x + 2.f, y + 8.f, pw, ph}, 24.f, rgba(0x000000, 0.42f),
                rgba(0x000000, 0.42f));
     r.addShape(8, Rect{x, y, pw, ph}, 24.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
                rgba(0xffffff, 0.10f));
-    drawPageTitle(r, 8, x + 38.f, y + 32.f, "Вход в Яндекс Музыку", 27.f, pw - 76.f);
+    drawPageTitle(r, 8, x + 38.f, y + 30.f, "Вход в Яндекс Музыку", 27.f, pw - 76.f);
     const float tx = x + 38.f;
     const float tw = pw - 76.f;
-    r.addText(8, tx, y + 94.f,
-              r.fitText("Скопируйте OAuth-токен Яндекс Музыки и вставьте его сюда.", 14.f, tw),
+    r.addText(8, tx, y + 88.f,
+              r.fitText("Войдите по коду в браузере или вставьте OAuth-токен.", 14.f, tw),
               14.f, rgba(0xe9e5e0));
-    r.addText(8, tx, y + 120.f,
+    r.addText(8, tx, y + 112.f,
               r.fitText("Токен хранится только на этом ПК в зашифрованном Windows DPAPI виде.", 12.5f,
                         tw),
               12.5f, rgba(0x9d9997));
-    r.addText(8, tx, y + 144.f,
+    r.addText(8, tx, y + 136.f,
               r.fitText("Можно импортировать вход уже установленной Яндекс Музыки.", 12.5f, tw),
               12.5f, rgba(0x9d9997));
-    if (authBusy_) {
-        r.addText(8, tx, y + 184.f, "Проверяю токен…", 13.f, rgba(0xffe500));
+    if (authDeviceActive_) {
+        r.addText(8, tx, y + 166.f,
+                  r.fitText("Введите код на открывшейся странице Яндекс ID:", 12.5f, tw), 12.5f,
+                  rgba(0x9d9997));
+        const float copyW = 132.f;
+        const float copyH = 36.f;
+        const Rect copyRect{tx + tw - copyW, y + 184.f, copyW, copyH};
+        drawPageTitle(r, 8, tx, y + 184.f, authUserCode_, 26.f,
+                      std::max(80.f, tw - copyW - 12.f));
+        const float ch = hoverAmt(RID_AUTH_COPY_CODE);
+        const bool copied = now_ - authCopiedAt_ < 1.6;
+        r.addShape(8, copyRect, copyH * 0.5f, mixc(rgba(0x27272b), rgba(0x36363b), ch),
+                   mixc(rgba(0x1f1f23), rgba(0x2c2c31), ch), 1.f,
+                   copied ? rgba(0xffe500, 0.85f) : rgba(0xffffff, 0.10f));
+        drawCentered(r, 8, copyRect.cx(), copyRect.cy(), copied ? "Скопировано" : "Скопировать",
+                     12.5f, copied ? rgba(0xffe500) : rgba(0xf1edf0));
+        addRegion(RID_AUTH_COPY_CODE, copyRect, CUR_HAND);
+        r.addText(8, tx, y + 220.f, r.fitText(authVerifyUrl_, 11.5f, tw), 11.5f,
+                  rgba(0x9d9997));
+    } else if (authBusy_) {
+        r.addText(8, tx, y + 174.f, "Проверяю…", 13.f, rgba(0xffe500));
     } else if (!authError_.empty()) {
-        r.addText(8, tx, y + 184.f, r.fitText(authError_, 13.f, tw), 13.f, rgba(0xff8b7e));
+        r.addText(8, tx, y + 174.f, r.fitText(authError_, 13.f, tw), 13.f, rgba(0xff8b7e));
     }
-    float by = y + 228.f;
-    const float bh = 48.f;
+    float by = y + 252.f;
+    const float bh = 46.f;
+    {
+        const Rect b{tx, by, tw, bh};
+        const float h = hoverAmt(RID_AUTH_CODE);
+        r.addShape(8, b, bh * 0.5f, mixc(rgba(0xffef2b), rgba(0xffff6a), h),
+                   mixc(rgba(0xf4d600), rgba(0xffe73e), h));
+        drawCentered(r, 8, b.cx(), b.cy(),
+                     authDeviceActive_ ? "Получить новый код" : "Войти по коду", 15.f,
+                     rgba(0x0b0b0c));
+        addRegion(RID_AUTH_CODE, b, CUR_HAND);
+        by += bh + 8.f;
+    }
     {
         const Rect b{tx, by, tw, bh};
         const float h = hoverAmt(RID_AUTH_PASTE);
-        r.addShape(8, b, bh * 0.5f, mixc(rgba(0xffef2b), rgba(0xffff6a), h),
-                   mixc(rgba(0xf4d600), rgba(0xffe73e), h));
-        drawCentered(r, 8, b.cx(), b.cy(), "Вставить токен из буфера", 15.f, rgba(0x0b0b0c));
+        r.addShape(8, b, bh * 0.5f, mixc(rgba(0x27272b), rgba(0x36363b), h),
+                   mixc(rgba(0x1f1f23), rgba(0x2c2c31), h), 1.f, rgba(0xffffff, 0.09f));
+        drawCentered(r, 8, b.cx(), b.cy(), "Вставить токен из буфера", 14.5f, rgba(0xf1edf0));
         addRegion(RID_AUTH_PASTE, b, CUR_HAND);
-        by += bh + 10.f;
+        by += bh + 8.f;
     }
     if (hasInstalledSession_) {
         const Rect b{tx, by, tw, bh};
@@ -2096,17 +2203,17 @@ void App::drawAuth(Renderer& r) {
         drawCentered(r, 8, b.cx(), b.cy(), "Импортировать вход из Яндекс Музыки", 14.5f,
                      rgba(0xf1edf0));
         addRegion(RID_AUTH_IMPORT, b, CUR_HAND);
-        by += bh + 10.f;
+        by += bh + 8.f;
     }
-    {
+    if (hasAccount()) {
         const Rect b{tx, by + 4.f, tw, 36.f};
-        const float h = hoverAmt(RID_AUTH_OFFLINE);
-        const char* offlineLabel = hasAccount() ? "Отмена — остаться в текущем аккаунте"
-                                                : "Продолжить без входа (демо-каталог)";
-        drawCentered(r, 8, b.cx(), b.cy(), offlineLabel, 12.5f,
+        const float h = hoverAmt(RID_AUTH_CANCEL);
+        drawCentered(r, 8, b.cx(), b.cy(), "Отмена — остаться в текущем аккаунте", 12.5f,
                      mixc(rgba(0x989491), rgba(0xffffff), h));
-        addRegion(RID_AUTH_OFFLINE, b, CUR_HAND);
+        addRegion(RID_AUTH_CANCEL, b, CUR_HAND);
     }
+    regionsSuppressed_ = previousSuppressed;
+    r.setGlobalAlpha(1.f);
 }
 
 void App::drawIntro(Renderer& r) {
@@ -2138,6 +2245,7 @@ void App::drawIntro(Renderer& r) {
     }
     addRegion(RID_AUTH_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
 }
+
 
 void App::drawWaveSearch(Renderer& r) {
     const bool closing = waveQuery_.empty();
@@ -2195,10 +2303,6 @@ void App::drawWaveSearch(Renderer& r) {
     } else if (n > maxRows) {
         const std::string more = countLabel(n);
         r.addText(3, bx + bw - 14.f - r.textWidth(more, 10.5f), py - 16.f, more, 10.5f,
-                  rgba(0x807c79));
-    } else if (likeToken_.empty()) {
-        const char* msg = "Демо-режим: поиск только по загруженным трекам";
-        r.addText(3, bx + bw - 14.f - r.textWidth(msg, 10.5f), py - 16.f, msg, 10.5f,
                   rgba(0x807c79));
     }
     r.setGlobalAlpha(1.f);
@@ -2677,14 +2781,25 @@ void App::drawTrackMenu(Renderer& r) {
             const float h = hoverAmt(rid);
             if (h > 0.01f) r.addShape(7, row, 10.f, rgba(0xffffff, 0.055f * h),
                                       rgba(0xffffff, 0.03f * h));
-            r.addText(7, bx + 12.f, y + 12.f, r.fitText(pl.title, 13.2f, bw - 100.f), 13.2f,
-                      rgba(0xf1edf0));
+            ensurePlaylistCover(i);
+            const Rect thumb{bx + 10.f, y + 6.f, 32.f, 32.f};
+            if (r.hasCoverImage(kPlaylistCoverBase + i)) {
+                r.addImage(7, thumb, kPlaylistCoverBase + i, 9.f, 1.f, 1.f);
+            } else {
+                r.artCover(7, thumb, ART_BARS,
+                           Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
+                                   rgba(0x101024)},
+                           now_, 9.f, 1.f, 1.f, static_cast<float>(i) * 0.5f);
+            }
             const int cnt = pl.tracks.empty() && pl.trackCount > 0
                                 ? pl.trackCount
                                 : static_cast<int>(pl.tracks.size());
             const std::string cs = std::to_string(cnt);
-            r.addText(7, bx + bw - 12.f - r.textWidth(cs, 11.f), y + 14.f, cs, 11.f,
-                      rgba(0x858280));
+            const float countW = r.textWidth(cs, 11.f);
+            r.addText(7, bx + 52.f, y + 14.f,
+                      r.fitText(pl.title, 13.2f, std::max(80.f, bw - 52.f - countW - 24.f)), 13.2f,
+                      rgba(0xf1edf0));
+            r.addText(7, bx + bw - 12.f - countW, y + 14.f, cs, 11.f, rgba(0x858280));
             addRegion(rid, row, CUR_HAND);
             y += 45.f;
         }
