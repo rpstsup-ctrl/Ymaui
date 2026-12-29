@@ -334,14 +334,28 @@ bool downloadPreview(const std::string& id, const std::string& token, const std:
 }
 
 
+struct PcmMapping {
+    HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE mapping = nullptr;
+    unsigned char* data = nullptr;
+    size_t bytes = 0;
+
+    ~PcmMapping() {
+        if (data) UnmapViewOfFile(data);
+        if (mapping) CloseHandle(mapping);
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    }
+};
+
 struct DecodedClip {
-    std::vector<uint8_t> pcm;
+    std::shared_ptr<PcmMapping> pcm;
     WAVEFORMATEX fmt{};
     double duration = 0.0;
     float gain = 1.f;
 };
 
-bool decodeFile(const std::wstring& file, DecodedClip& out, std::string& err) {
+bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedClip& out,
+                std::string& err) {
     std::wstring url = L"file:///";
     for (wchar_t ch : file) {
         if (ch == L'\\') url.push_back(L'/');
@@ -395,7 +409,22 @@ bool decodeFile(const std::wstring& file, DecodedClip& out, std::string& err) {
     out.fmt.nBlockAlign = static_cast<WORD>(block);
     out.fmt.nAvgBytesPerSec = avg ? avg : rate * block;
     out.fmt.cbSize = 0;
-    out.pcm.clear();
+    static std::atomic<unsigned> tempId{0};
+    const std::wstring pcmPath = pcmDir + L"\\decode_" +
+                                 std::to_wstring(GetCurrentProcessId()) + L"_" +
+                                 std::to_wstring(++tempId) + L".pcm";
+    HANDLE pcmFile = CreateFileW(
+        pcmPath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+        nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (pcmFile == INVALID_HANDLE_VALUE) {
+        err = "Не удалось создать временный аудиофайл";
+        reader->Release();
+        return false;
+    }
+    unsigned long long totalBytes = 0;
+    double sumSquares = 0.0;
+    double peak = 0.0;
+    const bool normalize = out.fmt.wBitsPerSample == 16;
     bool done = false;
     bool ok = true;
     while (!done) {
@@ -416,40 +445,68 @@ bool decodeFile(const std::wstring& file, DecodedClip& out, std::string& err) {
                 BYTE* data = nullptr;
                 DWORD len = 0;
                 if (SUCCEEDED(buffer->Lock(&data, nullptr, &len)) && data) {
-                    const size_t before = out.pcm.size();
-                    out.pcm.resize(before + len);
-                    std::memcpy(out.pcm.data() + before, data, len);
+                    if (totalBytes + len > 300ull * 1024ull * 1024ull) {
+                        err = "Аудиофайл слишком большой";
+                        ok = false;
+                    } else if (len) {
+                        DWORD written = 0;
+                        if (!WriteFile(pcmFile, data, len, &written, nullptr) || written != len) {
+                            err = "Не удалось сохранить аудио в кэш";
+                            ok = false;
+                        } else {
+                            totalBytes += len;
+                            if (normalize) {
+                                const size_t count = len / sizeof(int16_t);
+                                const int16_t* samples =
+                                    reinterpret_cast<const int16_t*>(data);
+                                for (size_t i = 0; i < count; ++i) {
+                                    const double value =
+                                        static_cast<double>(samples[i]) / 32768.0;
+                                    sumSquares += value * value;
+                                    peak = std::max(peak, std::fabs(value));
+                                }
+                            }
+                        }
+                    }
                     buffer->Unlock();
                 }
                 buffer->Release();
             }
             sample->Release();
         }
-        if (out.pcm.size() > 300u * 1024u * 1024u) {
-            err = "Аудиофайл слишком большой";
-            ok = false;
-            break;
-        }
+        if (!ok) break;
     }
     reader->Release();
-    if (!ok) return false;
-    out.pcm.resize(out.pcm.size() - out.pcm.size() % out.fmt.nBlockAlign);
-    if (out.pcm.empty()) {
+    if (!ok) {
+        CloseHandle(pcmFile);
+        return false;
+    }
+    totalBytes -= totalBytes % out.fmt.nBlockAlign;
+    if (totalBytes == 0) {
+        CloseHandle(pcmFile);
         err = "В аудиофайле нет звука";
         return false;
     }
-    out.duration = static_cast<double>(out.pcm.size() / out.fmt.nBlockAlign) / out.fmt.nSamplesPerSec;
+    HANDLE mapping = CreateFileMappingW(pcmFile, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    void* view = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) : nullptr;
+    if (!mapping || !view) {
+        if (view) UnmapViewOfFile(view);
+        if (mapping) CloseHandle(mapping);
+        CloseHandle(pcmFile);
+        err = "Не удалось подготовить аудио к воспроизведению";
+        return false;
+    }
+    auto pcm = std::make_shared<PcmMapping>();
+    pcm->file = pcmFile;
+    pcm->mapping = mapping;
+    pcm->data = static_cast<unsigned char*>(view);
+    pcm->bytes = static_cast<size_t>(totalBytes);
+    out.pcm = std::move(pcm);
+    out.duration =
+        static_cast<double>(totalBytes / out.fmt.nBlockAlign) / out.fmt.nSamplesPerSec;
     // Level-match tracks using RMS, capped by peak headroom so normalization never clips.
-    if (out.fmt.wBitsPerSample == 16) {
-        const size_t count = out.pcm.size() / sizeof(int16_t);
-        const int16_t* samples = reinterpret_cast<const int16_t*>(out.pcm.data());
-        double sumSquares = 0.0;
-        double peak = 0.0;
-        for (size_t i = 0; i < count; ++i) {
-            const double value = static_cast<double>(samples[i]) / 32768.0;
-            sumSquares += value * value;
-            peak = std::max(peak, std::fabs(value));
-        }
+    if (normalize) {
+        const size_t count = static_cast<size_t>(totalBytes) / sizeof(int16_t);
         if (count && peak > 0.0005) {
             const double rms = std::sqrt(sumSquares / static_cast<double>(count));
             if (rms > 0.0005) {
@@ -490,7 +547,7 @@ struct AudioEngine::Impl {
 
     struct VoiceSlot {
         IXAudio2SourceVoice* voice = nullptr;
-        std::shared_ptr<std::vector<uint8_t>> pcm;
+        std::shared_ptr<PcmMapping> pcm;
         float baseGain = 1.f;
         float gain = 0.f;
         float fadeFrom = 0.f;
@@ -503,7 +560,7 @@ struct AudioEngine::Impl {
     int activeGen = 0;
     std::wstring cacheDir;
     std::wstring tokenFromEnv;
-    std::shared_ptr<std::vector<uint8_t>> pcm;
+    std::shared_ptr<PcmMapping> pcm;
     WAVEFORMATEX fmt{};
     double clipDuration = 0.0;
     std::string clipId;
@@ -570,7 +627,7 @@ struct AudioEngine::Impl {
                 destroySlot(current);
             }
         }
-        auto newPcm = std::make_shared<std::vector<uint8_t>>(std::move(clip.pcm));
+        auto newPcm = std::move(clip.pcm);
         pcm = newPcm;
         fmt = clip.fmt;
         clipDuration = clip.duration;
@@ -619,7 +676,7 @@ void workerMain(AudioEngine::Impl* d) {
         std::wstring file =
             d->cacheDir + L"\\" + widen(r.id) + (token.empty() ? L".mp3" : L".full.mp3");
         bool ok = downloadPreview(r.id, token, d->cacheDir, file, err);
-        if (ok) ok = decodeFile(file, clip, err);
+        if (ok) ok = decodeFile(file, d->cacheDir, clip, err);
         {
             std::lock_guard<std::mutex> lock(d->m);
             if (r.gen == d->req.gen) {
@@ -777,19 +834,20 @@ bool AudioEngine::audioAvailable() const { return d_ && (d_->xaudioOk || d_->ens
 
 bool AudioEngine::startAt(double seconds) {
     if (!d_ || !d_->readyFlag || !d_->ensureXAudio() || !d_->current.voice) return false;
-    if (!d_->pcm || d_->pcm->empty() || d_->fmt.nBlockAlign == 0 || d_->fmt.nSamplesPerSec == 0) {
+    if (!d_->pcm || !d_->pcm->data || d_->pcm->bytes == 0 || d_->fmt.nBlockAlign == 0 ||
+        d_->fmt.nSamplesPerSec == 0) {
         return false;
     }
     const double dur = d_->clipDuration;
     seconds = std::clamp(seconds, 0.0, std::max(0.0, dur - 0.02));
-    const size_t frames = d_->pcm->size() / d_->fmt.nBlockAlign;
+    const size_t frames = d_->pcm->bytes / d_->fmt.nBlockAlign;
     size_t startFrame = static_cast<size_t>(seconds * d_->fmt.nSamplesPerSec);
     if (startFrame >= frames) startFrame = frames > 0 ? frames - 1 : 0;
     const size_t offBytes = startFrame * d_->fmt.nBlockAlign;
     XAUDIO2_BUFFER buf{};
     buf.Flags = XAUDIO2_END_OF_STREAM;
-    buf.AudioBytes = static_cast<UINT32>(d_->pcm->size() - offBytes);
-    buf.pAudioData = d_->pcm->data() + offBytes;
+    buf.AudioBytes = static_cast<UINT32>(d_->pcm->bytes - offBytes);
+    buf.pAudioData = d_->pcm->data + offBytes;
     buf.LoopCount = 0;
     IXAudio2SourceVoice* voice = d_->current.voice;
     voice->Stop(0, 0);
@@ -858,19 +916,20 @@ void AudioEngine::setToken(const std::string& token) {
 }
 
 float AudioEngine::levelAt(double seconds) const {
-    if (!d_ || !d_->pcm || d_->pcm->empty() || d_->fmt.nBlockAlign == 0 ||
+    if (!d_ || !d_->pcm || !d_->pcm->data || d_->pcm->bytes == 0 ||
+        d_->fmt.nBlockAlign == 0 ||
         d_->fmt.nSamplesPerSec == 0 ||
         d_->fmt.wBitsPerSample != 16) {
         return 0.f;
     }
     const int channels = std::max(1, static_cast<int>(d_->fmt.nChannels));
-    const size_t frames = d_->pcm->size() / d_->fmt.nBlockAlign;
+    const size_t frames = d_->pcm->bytes / d_->fmt.nBlockAlign;
     if (frames == 0) return 0.f;
     size_t start = static_cast<size_t>(std::max(0.0, seconds) * d_->fmt.nSamplesPerSec);
     const size_t window = std::max<size_t>(512, d_->fmt.nSamplesPerSec / 25);
     if (start >= frames) start = frames > window ? frames - window : 0;
     const size_t end = std::min(frames, start + window);
-    const int16_t* samples = reinterpret_cast<const int16_t*>(d_->pcm->data());
+    const int16_t* samples = reinterpret_cast<const int16_t*>(d_->pcm->data);
     double sum = 0.0;
     size_t count = 0;
     for (size_t f = start; f < end; ++f) {

@@ -724,7 +724,9 @@ int runApp(HINSTANCE instance) {
         const bool fading = rt.app.audioFadeActive();
         const bool authAnim = rt.app.authAnimating();
         const int preferredFps = rt.app.preferredFps();
-        double targetInterval = focused ? 1.0 / preferredFps : 1.0 / 10.0;
+        // Keep the wave fluid while another window has focus; only halve the
+        // focused rate instead of dropping to a choppy 10 FPS.
+        double targetInterval = focused ? 1.0 / preferredFps : 1.0 / 60.0;
         if (hidden) {
             targetInterval = (fading || authAnim)
                                  ? 1.0 / 60.0
