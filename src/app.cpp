@@ -256,6 +256,12 @@ int compareVersions(const std::string& left, const std::string& right) {
     for (int i = 0; i < 3; ++i) {
         if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
     }
+    const size_t cutA = left.find('-');
+    const size_t cutB = right.find('-');
+    const std::string suffixA = cutA == std::string::npos ? std::string() : left.substr(cutA + 1);
+    const std::string suffixB = cutB == std::string::npos ? std::string() : right.substr(cutB + 1);
+    if (suffixA.empty() != suffixB.empty()) return suffixA.empty() ? 1 : -1;
+    if (suffixA != suffixB) return suffixA < suffixB ? -1 : 1;
     return 0;
 }
 
@@ -396,7 +402,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3";
+    appVersion_ = "0.3.1-beta.1";
     {
         std::ifstream versionFile(baseDir_ + "VERSION");
         std::string line;
@@ -5325,6 +5331,11 @@ void App::selfTest(std::string& out) {
     check(accountPlaylists_.empty() && accountLikedOrder_.empty(),
           "account library starts empty");
     check(formatTime(154) == "02:34" && formatTime(61) == "01:01", "time formatting");
+    check(compareVersions("v0.3.1", "0.3.1-beta.1") > 0 &&
+              compareVersions("v0.3", "0.3.1-beta.1") < 0 &&
+              compareVersions("v0.3.1-beta.2", "0.3.1-beta.1") > 0 &&
+              compareVersions("v0.3.1", "0.3.1") == 0,
+          "version ordering with pre-release suffix");
     out = lines;
     if (failures == 0) out += "selftest: PASS\n";
     else out += "selftest: " + std::to_string(failures) + " failure(s)\n";
