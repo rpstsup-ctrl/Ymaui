@@ -28,7 +28,7 @@
 Откройте «Командную строку» (`cmd`) и вставьте одну команду:
 
 ```bat
-curl.exe -fsSL --ssl-no-revoke https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
+curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=2" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
 ```
 
 `Install.bat` сам найдёт последний релиз, скачает архив и файл SHA-256, сверит
