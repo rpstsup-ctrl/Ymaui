@@ -26,7 +26,7 @@ if not exist "%TAR%" (
     goto :done
 )
 if not defined TAG (
-    for /f "usebackq delims=" %%U in (`"%CURL%" -fsSL --ssl-no-revoke -o NUL -w "%%{url_effective}" "https://github.com/%REPO%/releases/latest"`) do set "REL=%%U"
+    for /f "usebackq delims=" %%U in (`""%CURL%" -fsSL --ssl-no-revoke -o NUL -w "%%{url_effective}" "https://github.com/%REPO%/releases/latest""`) do set "REL=%%U"
     if not defined REL (
         echo   Could not determine the latest release on GitHub.
         goto :done
