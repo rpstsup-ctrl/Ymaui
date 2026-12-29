@@ -42,6 +42,7 @@ public:
     void focusLost();
     int cursorKind() const { return cursor_; }
     int preferredFps() const;
+    const std::string& version() const { return appVersion_; }
     void setHoverAfterFrame();
 
     void selfTest(std::string& out);

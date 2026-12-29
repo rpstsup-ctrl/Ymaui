@@ -98,7 +98,10 @@ bool trayAddIcon(HWND owner) {
     nid.uCallbackMessage = kTrayCallbackMsg;
     nid.hIcon = LoadIconW(g_instance, MAKEINTRESOURCEW(1));
     if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    lstrcpynW(nid.szTip, L"Ymaui", static_cast<int>(std::size(nid.szTip)));
+    wchar_t title[128]{};
+    if (owner) GetWindowTextW(owner, title, static_cast<int>(std::size(title)));
+    lstrcpynW(nid.szTip, title[0] ? title : L"Ymaui",
+              static_cast<int>(std::size(nid.szTip)));
     g_trayIconAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 #ifdef YMAUI_CONSOLE
     if (!g_trayIconAdded) {
@@ -380,6 +383,14 @@ std::string toUtf8(const std::wstring& w) {
     return s;
 }
 
+std::wstring toWide(const std::string& s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
 std::wstring exeDirectory() {
     wchar_t buf[2048]{};
     DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
@@ -508,13 +519,6 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 trayRestoreWindow(g_rt ? g_rt->hwnd : nullptr);
             }
             return 0;
-        }
-        case WM_SYSCOMMAND: {
-            if ((wp & 0xFFF0) == SC_MINIMIZE) {
-                trayHideToTray(hwnd);
-                return 0;
-            }
-            break;
         }
         case WM_CLOSE: {
             if (!g_exitRequested) {
@@ -678,6 +682,9 @@ int runApp(HINSTANCE instance) {
         return 2;
     }
     rt.app.init(rt.renderer, baseDir);
+    if (!rt.app.version().empty()) {
+        SetWindowTextW(hwnd, (std::wstring(L"Ymaui ") + toWide(rt.app.version())).c_str());
+    }
     {
         const bool smtcOk = smtcInit(hwnd);
 #ifdef YMAUI_CONSOLE
