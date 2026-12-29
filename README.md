@@ -60,26 +60,26 @@ Microsoft; сертификат в репозиторий не входит.
 ## Скриншоты
 
 <p align="center">
-  <img src="docs/screenshots/my-wave.png" width="80%" alt="Моя волна">
+  <img src="docs/screenshots/my-wave-03.png" width="80%" alt="Моя волна">
 </p>
 <p align="center">
-  <img src="docs/screenshots/collection.png" width="80%" alt="Коллекция">
+  <img src="docs/screenshots/collection-03.png" width="80%" alt="Коллекция">
 </p>
 <p align="center">
-  <img src="docs/screenshots/my-wave-source.png" width="80%" alt="Моя волна: источник «Мне нравится»">
+  <img src="docs/screenshots/my-wave-source-03.png" width="80%" alt="Моя волна: источник «Мне нравится»">
 </p>
 
 <details>
 <summary>Дополнительные скриншоты</summary>
 
 <p align="center">
-  <img src="docs/screenshots/wave-settings.png" width="70%" alt="Настройки волны">
+  <img src="docs/screenshots/wave-settings-03.png" width="70%" alt="Настройки волны">
 </p>
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="34%" alt="Настройки">
+  <img src="docs/screenshots/settings-03.png" width="34%" alt="Настройки">
 </p>
 <p align="center">
-  <img src="docs/screenshots/track-menu.png" width="70%" alt="Меню трека">
+  <img src="docs/screenshots/track-menu-03.png" width="70%" alt="Меню трека">
 </p>
 
 </details>
