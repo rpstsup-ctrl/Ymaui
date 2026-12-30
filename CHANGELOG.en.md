@@ -19,6 +19,9 @@
 - On the playlists page, next to "Вы собрали · N", there is now a "Tiles / List" switch.
   In list view, "Add", "Liked", playlists, and wave presets are shown as compact rows
   with covers; the selected view is remembered between launches.
+- In Appearance settings, above "Appearance animation", there is now a "Brightness"
+  slider from 0 to 100 (default 100). It changes the brightness of the whole app
+  interface, not the Windows monitor; the value is saved between launches.
 - Version `0.3.3` in the window title, tray tooltip, settings, and exe properties.
 - The rendering engine remains Direct3D 11; the rest of the interface is unchanged.
 

@@ -2106,10 +2106,35 @@ void App::drawGeneralSettings(Renderer& r) {
     }
     addRegion(RID_SETTINGS_CLOSE, closeR, CUR_HAND);
 
-    float y = 92.f;
-    r.addText(6, bx, y, "ВНЕШНИЙ ВИД", 11.5f, rgba(0x8f8b88));
-    y += 24.f;
-    auto toggleRow = [&](const std::string& label, bool value, int rid) {
+        float y = 92.f;
+        r.addText(6, bx, y, "ВНЕШНИЙ ВИД", 11.5f, rgba(0x8f8b88));
+        y += 24.f;
+        {
+            const Rect row{bx, y, bw, 64.f};
+            const float h = hoverAmt(RID_SETTINGS_BRIGHTNESS);
+            r.addShape(6, row, 12.f, mixc(rgba(0x222226), rgba(0x303035), h),
+                       mixc(rgba(0x1c1c20), rgba(0x28282c), h), 1.f, rgba(0xffffff, 0.07f));
+            r.addText(6, bx + 16.f, y + 13.f, "Яркость", 14.f, rgba(0xf1edf0));
+            const std::string value = std::to_string(appBrightness_) + "%";
+            const float valueW = r.textWidth(value, 13.f);
+            r.addText(6, row.right() - 16.f - valueW, y + 14.f, value, 13.f, rgba(0xf1edf0));
+            const Rect track{bx + 16.f, y + 42.f, bw - 32.f, 6.f};
+            r.addBox(6, track, rgba(0xffffff, 0.16f), 3.f);
+            const float frac = clampf(static_cast<float>(appBrightness_) / 100.f, 0.f, 1.f);
+            const float fillW = track.w * frac;
+            if (fillW > 0.5f) {
+                r.addBox(6, Rect{track.x, track.y, fillW, track.h}, rgba(0xffe500), 3.f);
+            }
+            const float knob = 12.f;
+            const float kx = clampf(track.x + fillW, track.x, track.right()) - knob * 0.5f;
+            r.addBox(6, Rect{kx, track.y + track.h * 0.5f - knob * 0.5f, knob, knob},
+                     rgba(0xf4f2ef), knob * 0.5f);
+            settingsBrightnessRect_ = track;
+            addRegion(RID_SETTINGS_BRIGHTNESS,
+                      Rect{track.x - 8.f, y + 29.f, track.w + 16.f, 30.f}, CUR_HAND);
+            y += 72.f;
+        }
+        auto toggleRow = [&](const std::string& label, bool value, int rid) {
         const Rect row{bx, y, bw, 48.f};
         const float h = hoverAmt(rid);
         r.addShape(6, row, 12.f, mixc(rgba(0x222226), rgba(0x303035), h),
@@ -3116,9 +3141,17 @@ void App::draw(Renderer& r) {
     if (playlistMenuPage_ >= 0) drawPlaylistMenu(r);
     if (waveRenameOpen_) drawWaveRename(r);
     if (contextMenuKind_ != 0) drawContextMenu(r);
-    if (authOverlay_) drawAuth(r);
-    drawToast(r);
-    if (introActive_) drawIntro(r);
-    r.end();
+        if (authOverlay_) drawAuth(r);
+        drawToast(r);
+        if (introActive_) drawIntro(r);
+        const float minBrightness = 0.03f;
+        const float brightness =
+            minBrightness + (1.f - minBrightness) * (static_cast<float>(appBrightness_) / 100.f);
+        if (brightness < 0.9999f) {
+            r.setGlobalAlpha(1.f);
+            r.addBox(10, Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)},
+                     rgba(0x000000, 1.f - brightness));
+        }
+        r.end();
     updateHover();
 }

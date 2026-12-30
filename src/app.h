@@ -52,7 +52,13 @@ private:
     enum Screen { SCR_WAVE = 0, SCR_COLLECTION = 1, SCR_LIKED = 2, SCR_PLAYLIST = 3 };
     enum CursorKind { CUR_ARROW = 0, CUR_HAND = 1, CUR_IBEAM = 2 };
     enum AudioState { AUDIO_EMPTY = 0, AUDIO_LOADING = 1, AUDIO_READY = 2, AUDIO_ERROR = 3 };
-    enum DragKind { DRAG_NONE = 0, DRAG_SEEK_HERO = 1, DRAG_SEEK_MINI = 2, DRAG_VOLUME = 3 };
+    enum DragKind {
+        DRAG_NONE = 0,
+        DRAG_SEEK_HERO = 1,
+        DRAG_SEEK_MINI = 2,
+        DRAG_VOLUME = 3,
+        DRAG_SETTINGS_BRIGHTNESS = 4
+    };
     enum UpdatePhase {
         UPDATE_IDLE = 0,
         UPDATE_CHECKING = 1,
@@ -142,6 +148,7 @@ private:
     void invoke(int id);
     void updateSliderFromMouse(int id, float x);
     void updateVolumeFromMouse(float y);
+    void updateBrightnessFromMouse(float x);
     void pasteClipboard();
     float trackHueFor(int index) const;
     float trackEnergyFor(int index) const;
@@ -456,6 +463,7 @@ private:
     bool coverAnimationEnabled_ = true;
     bool waveVibrationEnabled_ = true;
     float waveFixedHue_ = -1.f;
+    int appBrightness_ = 100;
     bool introActive_ = false;
     double introStartedAt_ = -1.0;
     bool presenceEnabled_ = false;
@@ -645,4 +653,5 @@ private:
     Rect heroSeekRect_;
     Rect miniSeekRect_;
     Rect volumeSliderRect_;
+    Rect settingsBrightnessRect_;
 };

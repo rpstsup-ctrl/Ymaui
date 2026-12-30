@@ -565,6 +565,7 @@ void App::loadAppSettings() {
     coverAnimationEnabled_ = true;
     waveVibrationEnabled_ = true;
     waveFixedHue_ = -1.f;
+    appBrightness_ = 100;
     std::istringstream f(readTextFileUtf8(baseDir_ + "Ymaui-settings.ini"));
     std::string line;
     while (std::getline(f, line)) {
@@ -580,6 +581,12 @@ void App::loadAppSettings() {
             if (waveFixedHue_ < 0.f) waveFixedHue_ = -1.f;
         } else if (line.rfind("collection_view=", 0) == 0) {
             collectionListView_ = line.substr(16) == "list";
+        } else if (line.rfind("app_brightness=", 0) == 0) {
+            char* end = nullptr;
+            const long value = std::strtol(line.c_str() + 15, &end, 10);
+            if (end && end != line.c_str() + 15) {
+                appBrightness_ = static_cast<int>(std::clamp(value, 0L, 100L));
+            }
         }
     }
 }
@@ -591,6 +598,7 @@ void App::saveAppSettings() {
     f << "wave_vibration=" << (waveVibrationEnabled_ ? 1 : 0) << "\n";
     f << "wave_hue=" << waveFixedHue_ << "\n";
     f << "collection_view=" << (collectionListView_ ? "list" : "grid") << "\n";
+    f << "app_brightness=" << appBrightness_ << "\n";
     writeTextFileUtf8(baseDir_ + "Ymaui-settings.ini", f.str());
 }
 
@@ -4271,6 +4279,13 @@ void App::updateVolumeFromMouse(float y) {
     setVolume(std::clamp(1.f - (y - volumeSliderRect_.y) / h, 0.f, 1.f));
 }
 
+void App::updateBrightnessFromMouse(float x) {
+    const float w = settingsBrightnessRect_.w;
+    if (w <= 1.f) return;
+    const float frac = std::clamp((x - settingsBrightnessRect_.x) / w, 0.f, 1.f);
+    appBrightness_ = static_cast<int>(std::lround(frac * 100.f));
+}
+
 void App::invoke(int id) {
     if (id <= 0) return;
     if (anyOverlayClosing()) return;
@@ -4941,6 +4956,7 @@ void App::mouseMove(int x, int y) {
     if (drag_ == DRAG_SEEK_HERO) updateSliderFromMouse(RID_SEEK_HERO, static_cast<float>(x));
     else if (drag_ == DRAG_SEEK_MINI) updateSliderFromMouse(RID_MINI_SEEK, static_cast<float>(x));
     else if (drag_ == DRAG_VOLUME) updateVolumeFromMouse(static_cast<float>(y));
+    else if (drag_ == DRAG_SETTINGS_BRIGHTNESS) updateBrightnessFromMouse(static_cast<float>(x));
 }
 
 void App::mouseDown(int x, int y) {
@@ -5037,6 +5053,12 @@ void App::mouseDown(int x, int y) {
         updateVolumeFromMouse(static_cast<float>(y));
         return;
     }
+    if (id == RID_SETTINGS_BRIGHTNESS) {
+        drag_ = DRAG_SETTINGS_BRIGHTNESS;
+        pressedId_ = 0;
+        updateBrightnessFromMouse(static_cast<float>(x));
+        return;
+    }
     pressedId_ = id;
 }
 
@@ -5085,6 +5107,13 @@ void App::mouseUp(int x, int y) {
         } else if (audioState_ != AUDIO_LOADING) {
             progress_ = std::clamp(target, 0.0, currentDuration());
         }
+        updateHover();
+        return;
+    }
+    if (drag_ == DRAG_SETTINGS_BRIGHTNESS) {
+        drag_ = DRAG_NONE;
+        pressedId_ = 0;
+        saveAppSettings();
         updateHover();
         return;
     }

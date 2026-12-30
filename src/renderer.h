@@ -165,7 +165,7 @@ private:
     ID3D11Buffer* glyphVB_ = nullptr;
     size_t glyphCap_ = 0;
 
-    static constexpr int kLayers = 10;
+    static constexpr int kLayers = 11;
     static constexpr int kCoverSlots = 4096;
     static constexpr int kTrackCoverSlots = 3800;
     static constexpr int kCoverCacheLimit = 64;

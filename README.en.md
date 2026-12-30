@@ -152,9 +152,11 @@ with Microsoft; the certificate is not included in the repository.
       The ASCII wave is about 3.5% brighter than in 0.3.2. The heading follows the same
       palette: in "Auto" mode it follows the track and collection, and
   with a fixed "Wave color" it follows the selected hue. In the "Appearance" settings
-  you can turn the startup ASCII splash ("Appearance animation"), the cover appearance
-  animation, and wave vibration on or off, and choose the wave color. With the
-  animation off, the cover changes with a smooth crossfade.
+      you can turn the startup ASCII splash ("Appearance animation"), the cover appearance
+      animation, and wave vibration on or off, and choose the wave color. With the
+      animation off, the cover changes with a smooth crossfade. There is also a
+      "Brightness" slider (0–100, default 100): it changes the brightness of the whole app
+      interface, not the Windows monitor; the value is saved between launches.
 - **Smooth animations:** the search dropdown, the track and playlist menus, context
   menus, the "Add" window, and the wave wizard appear and close smoothly (when closing
   they dissolve in place instead of sliding down); pinned rows appear and disappear
