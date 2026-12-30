@@ -605,6 +605,7 @@ private:
     double settingsOpenedAt_ = -10.0;
     double refreshAt_ = -10.0;
     bool volumeOpen_ = false;
+    float volumeAnim_ = 0.f;
     bool likedMenuOpen_ = false;
     double likedMenuAt_ = -10.0;
     float volume_ = 0.7f;

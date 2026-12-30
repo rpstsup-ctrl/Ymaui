@@ -161,7 +161,8 @@ with Microsoft; the certificate is not included in the repository.
 - **Smooth animations:** the search dropdown, the track and playlist menus, context
   menus, the "Add" window, and the wave wizard appear and close smoothly (when closing
   they dissolve in place instead of sliding down); pinned rows appear and disappear
-  smoothly, and deleted wave and playlist cards shrink and dissolve. Returning from
+  smoothly, the volume panel appears and disappears smoothly, and deleted wave and
+  playlist cards shrink and dissolve. Returning from
   "Collection" to "My Wave" comes with a smooth screen reveal, and clearing the search
   with the × fades out the text, the ×, and the results. The sign-in window appears
   and closes smoothly, including after "Change token" and "Cancel".

@@ -1841,33 +1841,40 @@ void App::drawUpdateButton(Renderer& r) {
 }
 
 void App::drawVolumePopover(Renderer& r) {
-    if (!volumeOpen_ || screen_ != SCR_WAVE) return;
-    addRegion(RID_VOL_DISMISS, Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)},
-              CUR_ARROW);
+    if (screen_ != SCR_WAVE || volumeAnim_ <= 0.004f) return;
+    const float anim = easeOutCubic(clampf(volumeAnim_, 0.f, 1.f));
+    if (volumeOpen_) {
+        addRegion(RID_VOL_DISMISS,
+                  Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)}, CUR_ARROW);
+    }
     const float popW = 44.f;
     const float popH = 164.f;
     const float px = clampf(volumeButtonRect_.cx() - popW * 0.5f, sidebarW() + 12.f,
                             static_cast<float>(width_) - popW - 12.f);
-    float py = volumeButtonRect_.y - 12.f - popH;
-    if (py < 12.f) py = volumeButtonRect_.bottom() + 12.f;
+    const bool below = volumeButtonRect_.y - 12.f - popH < 12.f;
+    float py = below ? volumeButtonRect_.bottom() + 12.f : volumeButtonRect_.y - 12.f - popH;
+    py += (below ? -1.f : 1.f) * (1.f - anim) * 8.f;
     const Rect pop{px, py, popW, popH};
-    r.addBox(4, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.35f), 22.f);
-    r.addShape(4, pop, popW * 0.5f, rgba(0x1e1e22, 0.98f), rgba(0x121214, 0.98f), 1.3f,
-               rgba(0xffffff, 0.30f));
-    addRegion(0, pop, CUR_ARROW);
+    r.addBox(4, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.35f * anim), 22.f);
+    r.addShape(4, pop, popW * 0.5f, rgba(0x1e1e22, 0.98f * anim), rgba(0x121214, 0.98f * anim),
+               1.3f, rgba(0xffffff, 0.30f * anim));
+    if (volumeOpen_) addRegion(0, pop, CUR_ARROW);
     const Rect track{pop.x + pop.w * 0.5f - 2.f, pop.y + 18.f, 4.f, pop.h - 36.f};
-    r.addBox(4, track, rgba(0xffffff, 0.20f), 2.f);
+    r.addBox(4, track, rgba(0xffffff, 0.20f * anim), 2.f);
     const float fillH = track.h * clampf(volume_, 0.f, 1.f);
     if (fillH > 1.f) {
         r.addBox(4, Rect{track.x, track.y + track.h - fillH, track.w, fillH},
-                 rgba(0xf4f2ef, 0.96f), 2.f);
+                 rgba(0xf4f2ef, 0.96f * anim), 2.f);
         const float knob = 9.f;
         r.addBox(4, Rect{track.x + track.w * 0.5f - knob * 0.5f,
                          track.y + track.h - fillH - knob * 0.5f, knob, knob},
-                 rgba(0xf4f2ef, 0.98f), knob * 0.5f);
+                 rgba(0xf4f2ef, 0.98f * anim), knob * 0.5f);
     }
     volumeSliderRect_ = track;
-    addRegion(RID_VOL_SLIDER, Rect{pop.x + 4.f, pop.y + 6.f, pop.w - 8.f, pop.h - 12.f}, CUR_HAND);
+    if (volumeOpen_) {
+        addRegion(RID_VOL_SLIDER, Rect{pop.x + 4.f, pop.y + 6.f, pop.w - 8.f, pop.h - 12.f},
+                  CUR_HAND);
+    }
 }
 
 void App::drawLikedMenu(Renderer& r) {
@@ -3133,7 +3140,7 @@ void App::draw(Renderer& r) {
     drawWaveSearch(r);
     if (screen_ != SCR_WAVE) drawMiniPlayer(r);
     drawUpdateButton(r);
-    if (screen_ == SCR_WAVE && volumeOpen_) drawVolumePopover(r);
+        if (screen_ == SCR_WAVE && volumeAnim_ > 0.004f) drawVolumePopover(r);
     if (screen_ == SCR_LIKED && likedMenuOpen_) drawLikedMenu(r);
     if (settingsAnim_ > 0.004f) drawSettings(r);
     if (addDialogMode_ != 0) drawAddDialog(r);

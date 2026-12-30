@@ -3132,6 +3132,7 @@ void App::tick(double now, double dt) {
     };
     stepMenuAnim(trackMenuAnim_, (trackMenuIndex_ >= 0 || newPlaylistOpen_) && !trackMenuClosing_,
                  15.f, 28.f);
+    stepMenuAnim(volumeAnim_, volumeOpen_, 18.f, 24.f);
     if (trackMenuClosing_ && trackMenuAnim_ <= 0.004f) {
         trackMenuClosing_ = false;
         trackMenuIndex_ = -1;
