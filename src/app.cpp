@@ -465,7 +465,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3.2";
+    appVersion_ = "0.3.3";
     {
         const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
         const size_t lineEnd = version.find_first_of("\r\n");
@@ -578,6 +578,8 @@ void App::loadAppSettings() {
         } else if (line.rfind("wave_hue=", 0) == 0) {
             waveFixedHue_ = std::strtof(line.substr(9).c_str(), nullptr);
             if (waveFixedHue_ < 0.f) waveFixedHue_ = -1.f;
+        } else if (line.rfind("collection_view=", 0) == 0) {
+            collectionListView_ = line.substr(16) == "list";
         }
     }
 }
@@ -588,6 +590,7 @@ void App::saveAppSettings() {
     f << "cover_animation=" << (coverAnimationEnabled_ ? 1 : 0) << "\n";
     f << "wave_vibration=" << (waveVibrationEnabled_ ? 1 : 0) << "\n";
     f << "wave_hue=" << waveFixedHue_ << "\n";
+    f << "collection_view=" << (collectionListView_ ? "list" : "grid") << "\n";
     writeTextFileUtf8(baseDir_ + "Ymaui-settings.ini", f.str());
 }
 
@@ -4415,6 +4418,17 @@ void App::invoke(int id) {
         case RID_OPEN_LIKED: goScreen(SCR_LIKED); break;
         case RID_PLAYLIST_BACK: goScreen(SCR_COLLECTION); break;
         case RID_COLLECTION_BACK: goScreen(SCR_WAVE); break;
+        case RID_COLLECTION_VIEW_GRID:
+        case RID_COLLECTION_VIEW_LIST: {
+            const bool list = id == RID_COLLECTION_VIEW_LIST;
+            if (collectionListView_ != list) {
+                collectionListView_ = list;
+                scroll_ = 0.f;
+                scrollTarget_ = 0.f;
+                saveAppSettings();
+            }
+            break;
+        }
         case RID_NEW_PLAYLIST:
             if (addDialogMode_ == 0) {
                 addDialogMode_ = 1;

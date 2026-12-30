@@ -590,6 +590,7 @@ private:
     std::string query_;
     int filter_ = 0;
     int selectedPlaylist_ = 0;
+    bool collectionListView_ = false;
     bool searchFocused_ = false;
     bool settingsOpen_ = false;
     float settingsAnim_ = 0.f;

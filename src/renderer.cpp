@@ -627,7 +627,7 @@ void Renderer::artAura(int layer, Rect rect, double time, float alpha, float pul
 }
 
 void Renderer::artTitle(int layer, Rect rect, double time, float alpha, float pulse,
-                        const Palette& pal) {
+                        const Palette& pal, float activity) {
     if (layer < 0 || layer >= kLayers) return;
     alpha *= globalAlpha_;
     ArtDraw a;
@@ -636,6 +636,7 @@ void Renderer::artTitle(int layer, Rect rect, double time, float alpha, float pu
     a.time = static_cast<float>(std::fmod(time, 3600.0));
     a.alpha = alpha;
     a.pulse = pulse;
+    a.activity = activity;
     a.pal = pal;
     layers_[layer].arts.push_back(a);
 }

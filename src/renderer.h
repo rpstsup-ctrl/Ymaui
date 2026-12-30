@@ -44,7 +44,8 @@ public:
     void artAura(int layer, Rect rect, double time, float alpha, float pulse, float pointerX,
                  float pointerY, const Palette& pal, float activity, float wallTime, float beat,
                  float intro = 2.f);
-    void artTitle(int layer, Rect rect, double time, float alpha, float pulse, const Palette& pal);
+    void artTitle(int layer, Rect rect, double time, float alpha, float pulse, const Palette& pal,
+                  float activity = 1.f);
     void artCover(int layer, Rect rect, int kind, const Palette& pal, double time, float radius,
                   float reveal = 1.f, float alpha = 1.f, float seed = 0.f);
     void artOrb(int layer, Rect rect, int moodIndex, double time, float alpha = 1.f);

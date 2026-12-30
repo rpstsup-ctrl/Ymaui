@@ -2,6 +2,19 @@
 
 # Changelog
 
+## 0.3.3 — My Wave heading and a list view for the collection
+
+### Changed
+
+- The "My Wave" heading is now 15% less bright.
+- On pause, the "My Wave" heading fades out and desaturates together with the backdrop
+  wave, then returns to its normal look on resume.
+- On the playlists page, next to "Вы собрали · N", there is now a "Tiles / List" switch.
+  In list view, "Add", "Liked", playlists, and wave presets are shown as compact rows
+  with covers; the selected view is remembered between launches.
+- Version `0.3.3` in the window title, tray tooltip, settings, and exe properties.
+- The rendering engine remains Direct3D 11; the rest of the interface is unchanged.
+
 ## 0.3.2 — stable release: streaming audio, bounded cache, and lightweight tray
 
 The first stable release after 0.3.1. It includes the changes from `0.3.2-beta.1` and

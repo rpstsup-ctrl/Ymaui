@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.3.2.** An unofficial open-source music client for Windows, inspired by
+**Version 0.3.3.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -22,7 +22,7 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 Measurements were taken at idle.
 
-| | Ymaui 0.3.2 | Yandex Music |
+| | Ymaui 0.3.3 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
@@ -123,8 +123,9 @@ with Microsoft; the certificate is not included in the repository.
   handle as on pinned items appears on the left, and the new order is saved to Yandex.
   "Liked" has no drag-and-drop. In the "Add to playlist" menu, each playlist shows its
   cover and name; a long list scrolls with the mouse wheel without a scrollbar. Covers
-  are fetched from Yandex by `kind` (including mosaic covers via `itemsUri`) and do not
-  get mixed up after the list changes.
+      are fetched from Yandex by `kind` (including mosaic covers via `itemsUri`) and do not
+      get mixed up after the list changes. The page can be switched between a tile grid
+      and a list; the choice is remembered between launches.
 - **Wave presets:** the wizard in the center is styled as a full settings panel:
   character tiles, round moods, and centered headings and buttons. The color of the
   round gradient cover from the "Wave color" palette is picked by clicking a circle;
@@ -144,8 +145,9 @@ with Microsoft; the certificate is not included in the repository.
   playlist". A like is set with a heart.
 - **Appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
   the account's `userCollectionHue`, sound reactivity (RMS over PCM, attack/release
-  smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading
-  follows the same palette: in "Auto" mode it follows the track and collection, and
+      smoothing); pause switches the wave to a gray muted mode. On pause the "My Wave"
+      heading dims and desaturates together with the wave. The heading follows the same
+      palette: in "Auto" mode it follows the track and collection, and
   with a fixed "Wave color" it follows the selected hue. In the "Appearance" settings
   you can turn the startup ASCII splash ("Appearance animation"), the cover appearance
   animation, and wave vibration on or off, and choose the wave color. With the
@@ -255,7 +257,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.3 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -272,14 +274,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.3.2
+src/Ymaui.rc         exe resources: app icon and version 0.3.3
 Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.3.2)
+VERSION              current version (0.3.3)
 ```
 
 Album and track covers, except for the standard "Liked" cover

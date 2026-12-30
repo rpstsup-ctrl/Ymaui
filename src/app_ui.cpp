@@ -788,7 +788,7 @@ void App::drawWave(Renderer& r) {
         r.updateTitleMask(static_cast<int>(std::lround(titleRect.w)),
                           static_cast<int>(std::lround(titleRect.h)));
         r.artTitle(1, titleRect, now_, titleAlpha, pulseValue(now_, titlePulseAt_, 0.55f),
-                   auraPal_);
+                   auraPal_, auraActivity_);
     }
     if (wavePillAnim_ > 0.006f) drawWaveSourcePill(r, cx, wavePillAnim_);
 
@@ -1091,6 +1091,134 @@ void App::drawCollection(Renderer& r) {
     r.addShape(1, tabRect, tabH * 0.5f, rgba(0x202024), rgba(0x1c1c20), 1.f, rgba(0xffffff, 0.05f));
     r.addText(1, tabRect.cx(), tabRect.cy() - 0.53f * tabFont, tab, tabFont, rgba(0xf2efec), 1, 1.f,
               r.hasBoldUi());
+
+    // Compact switch between the card grid and a list view.
+    const float switchFont = 13.f;
+    const float segW = std::max(r.textWidth("Плитки", switchFont, r.hasBoldUi()),
+                                r.textWidth("Список", switchFont, r.hasBoldUi())) + 34.f;
+    const Rect switchRect{x + contentW - segW * 2.f, tabY, segW * 2.f, tabH};
+    r.addShape(1, switchRect, tabH * 0.5f, rgba(0x161619), rgba(0x111113), 1.f,
+               rgba(0xffffff, 0.07f));
+    auto drawViewSegment = [&](float segX, const char* label, int rid, bool active) {
+        const float h = hoverAmt(rid);
+        if (active) {
+            r.addShape(1, Rect{segX + 3.f, switchRect.y + 3.f, segW - 6.f, switchRect.h - 6.f},
+                       (switchRect.h - 6.f) * 0.5f,
+                       mixc(rgba(0x303035), rgba(0x39393f), h),
+                       mixc(rgba(0x26262b), rgba(0x303035), h), 1.f, rgba(0xffffff, 0.06f));
+        }
+        const Col tc = active ? rgba(0xf4f1ee) : mixc(rgba(0x989491), rgba(0xe4e0db), h);
+        r.addText(1, segX + segW * 0.5f,
+                  switchRect.y + switchRect.h * 0.5f - 0.53f * switchFont, label, switchFont, tc,
+                  1, 1.f, r.hasBoldUi());
+        addRegion(rid, Rect{segX, switchRect.y, segW, switchRect.h}, CUR_HAND);
+    };
+    drawViewSegment(switchRect.x, "Плитки", RID_COLLECTION_VIEW_GRID, !collectionListView_);
+    drawViewSegment(switchRect.x + segW, "Список", RID_COLLECTION_VIEW_LIST, collectionListView_);
+
+    if (collectionListView_) {
+        const float rowH = 62.f;
+        const float rowGap = 8.f;
+        const float rowPitch = rowH + rowGap;
+        const float listTop = tabRect.bottom() + 22.f;
+        const float thumbSize = 44.f;
+        const float rowTitleFont = 15.5f;
+        const float rowTitleX = x + 12.f + thumbSize + 14.f;
+        auto rowAt = [&](int index) {
+            return Rect{x, listTop + static_cast<float>(index) * rowPitch, contentW, rowH};
+        };
+        auto drawRowBg = [&](const Rect& row, float h, float fade) {
+            const Col top = alpha(mixc(rgba(0x1d1d21), rgba(0x2a2a2f), h), 0.94f * fade);
+            const Col bottom = alpha(mixc(rgba(0x17171a), rgba(0x232327), h), 0.94f * fade);
+            r.addShape(1, row, 14.f, top, bottom, 1.f, rgba(0xffffff, 0.055f * fade));
+        };
+        auto drawRowTitle = [&](float cy, const std::string& title, bool hovered, float fade) {
+            const Col tc = mixc(rgba(0xe6e2de), rgba(0xffffff), hovered ? 1.f : 0.f);
+            r.addText(1, rowTitleX, cy - 0.53f * rowTitleFont,
+                      r.fitText(title, rowTitleFont, contentW - 110.f), rowTitleFont, tc, 0, fade);
+        };
+        int cell = 0;
+        {
+            const Rect row = rowAt(cell);
+            const float h = hoverAmt(RID_NEW_PLAYLIST);
+            drawRowBg(row, h, 1.f);
+            const Rect thumb{row.x + 12.f, row.cy() - thumbSize * 0.5f, thumbSize, thumbSize};
+            const Col bg = mixc(rgba(0x232327), rgba(0x303035), h);
+            const Col plus = mixc(rgba(0x8d8d92), rgba(0xd7d3d0), h);
+            r.addShape(1, thumb, 11.f, bg, bg, 1.f, rgba(0xffffff, 0.07f + 0.03f * h));
+            r.addBox(1, Rect{thumb.cx() - 8.f, thumb.cy() - 1.f, 16.f, 2.f}, plus, 1.f);
+            r.addBox(1, Rect{thumb.cx() - 1.f, thumb.cy() - 8.f, 2.f, 16.f}, plus, 1.f);
+            drawRowTitle(row.cy(), "Добавить", h > 0.02f, 1.f);
+            addRegion(RID_NEW_PLAYLIST, row, CUR_HAND);
+            ++cell;
+        }
+        {
+            const Rect row = rowAt(cell);
+            const float h = hoverAmt(RID_OPEN_LIKED);
+            drawRowBg(row, h, 1.f);
+            const Rect thumb{row.x + 12.f, row.cy() - thumbSize * 0.5f, thumbSize, thumbSize};
+            if (r.hasCoverImage(likedSlot())) {
+                r.addImage(1, thumb, likedSlot(), 10.f, 1.f, 1.f);
+            } else {
+                r.artCover(1, thumb, ART_HEART, likedPalette(), now_, 10.f, 1.f, 1.f, 0.7f);
+            }
+            drawRowTitle(row.cy(), "Мне нравится", h > 0.02f, 1.f);
+            addRegion(RID_OPEN_LIKED, row, CUR_HAND);
+            ++cell;
+        }
+        for (int i = 0; i < static_cast<int>(playlists.size()); ++i) {
+            const Rect row = rowAt(cell);
+            const int rid = RID_OPEN_PLAYLIST_BASE + i;
+            const float removal = removalProgress(1, playlists[i].kind);
+            const float eased = removal * removal * (3.f - 2.f * removal);
+            const float fade = 1.f - eased;
+            const float h = removal > 0.f ? 0.f : hoverAmt(rid);
+            if (accountLibraryLoaded_) ensurePlaylistCover(i);
+            const bool coverReady =
+                accountLibraryLoaded_
+                    ? (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i])
+                    : r.hasCoverImage(kPlaylistCoverBase + i);
+            const float shrink = 2.f * eased;
+            const Rect shown{row.x + shrink, row.y + shrink * 0.5f, row.w - 2.f * shrink,
+                             row.h - shrink};
+            drawRowBg(shown, h, fade);
+            const Rect thumb{row.x + 12.f, row.cy() - thumbSize * 0.5f, thumbSize, thumbSize};
+            if (coverReady) {
+                r.addImage(1, thumb, kPlaylistCoverBase + i, 10.f, 1.f, fade);
+            } else {
+                r.artCover(1, thumb, ART_BARS,
+                           Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
+                                   rgba(0x101024)},
+                           now_, 10.f, 1.f, fade, static_cast<float>(i) * 0.5f);
+            }
+            drawRowTitle(row.cy(), playlists[i].title, h > 0.02f, fade);
+            if (removal <= 0.f) addRegion(rid, row, CUR_HAND);
+            ++cell;
+        }
+        for (int i = 0; i < static_cast<int>(wavePresets_.size()); ++i) {
+            const Rect row = rowAt(cell);
+            const int rid = RID_OPEN_WAVE_PRESET_BASE + i;
+            const float removal = removalProgress(0, wavePresets_[i].id);
+            const float eased = removal * removal * (3.f - 2.f * removal);
+            const float fade = 1.f - eased;
+            const float h = removal > 0.f ? 0.f : hoverAmt(rid);
+            drawRowBg(row, h, fade);
+            const float diameter = thumbSize * (1.f - 0.08f * eased);
+            const float inset = (thumbSize - diameter) * 0.5f;
+            drawWavePresetOrb(r, 1,
+                              Rect{row.x + 12.f + inset, row.cy() - thumbSize * 0.5f + inset,
+                                   diameter, diameter},
+                              wavePresets_[i].color, fade);
+            drawRowTitle(row.cy(), wavePresets_[i].title, h > 0.02f, fade);
+            if (removal <= 0.f) addRegion(rid, row, CUR_HAND);
+            ++cell;
+        }
+        maxScroll_ = std::max(0.f, listTop + scrollY() + static_cast<float>(cell) * rowPitch -
+                                       rowGap - static_cast<float>(height_) + 92.f);
+        scrollTarget_ = clampf(scrollTarget_, 0.f, maxScroll_);
+        if (scroll_ > maxScroll_ + 1.f) scroll_ = maxScroll_;
+        return;
+    }
 
     const float gap = 24.f;
     int cols = static_cast<int>((contentW + gap) / 204.f);

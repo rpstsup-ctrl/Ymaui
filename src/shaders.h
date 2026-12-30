@@ -378,6 +378,14 @@ float4 main(In i) : SV_TARGET {
         col = lerp(col, float3(1.0, 0.995, 0.92), hl * 0.35) * (1.0 + 0.055 * hl);
         comp(acc, m, col);
     }
+    // Slightly softer than before, and dimmed on pause together with the wave.
+    acc.rgb *= 0.85;
+    float activity = saturate(uP1.y);
+    float idle = 1.0 - activity;
+    float lum = dot(acc.rgb, float3(0.2126, 0.7152, 0.0722));
+    acc.rgb = lerp(acc.rgb, float3(lum, lum, lum), idle * 0.86);
+    acc.rgb *= lerp(0.64, 1.0, activity);
+    acc.a *= lerp(0.68, 1.0, activity);
     return acc * alpha;
 }
 )HLSL";
