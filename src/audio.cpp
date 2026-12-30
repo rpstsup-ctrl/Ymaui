@@ -219,6 +219,10 @@ bool httpGet(const std::string& urlUtf8, const std::string& token, std::string& 
         err = "Не удалось разобрать адрес";
         return false;
     }
+    if (!token.empty() && uc.nScheme != INTERNET_SCHEME_HTTPS) {
+        err = "Запрос с авторизацией требует HTTPS";
+        return false;
+    }
     const bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
     HINTERNET session = WinHttpOpen(L"Ymaui/1.0 (Windows; DirectX ASCII player)",
                                     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
@@ -2077,6 +2081,14 @@ bool wjGet(const std::string& path, const std::string& token, std::string& body,
     return ok;
 }
 
+bool validYandexUid(const std::string& uid) {
+    if (uid.empty() || uid.size() > 24) return false;
+    for (const unsigned char c : uid) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::string yandexInstalledMusicToken() { return tokenFromInstalledYandexMusic(); }
@@ -2098,7 +2110,8 @@ bool yandexValidateToken(const std::string& token, std::string& uid, std::string
         account = body.substr(ab, ae - ab);
     }
     uid = jsonText(account.empty() ? body : account, "uid");
-    if (uid.empty()) {
+    if (!validYandexUid(uid)) {
+        uid.clear();
         err = "Токен не подошёл или аккаунт недоступен";
         return false;
     }
@@ -2175,7 +2188,8 @@ YandexAccountPlaylist wjPlaylistFromObject(const std::string& pl,
     p.revision = static_cast<long long>(jsonNumber(pl, "revision", 0.0));
     p.coverUrl = wjPlaylistCoverUrl(pl);
     p.ownerUid = wjPlaylistOwnerUid(pl);
-    if (p.ownerUid.empty()) p.ownerUid = fallbackOwner;
+    if (!validYandexUid(p.ownerUid)) p.ownerUid = fallbackOwner;
+    if (!validYandexUid(p.ownerUid)) p.ownerUid.clear();
     p.liked = liked;
     return p;
 }
@@ -2225,21 +2239,29 @@ bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& o
         out.playlists.push_back(std::move(p));
     }
     std::string likedBody;
-    if (!wjGet("/users/" + uid + "/likes/playlists", token, likedBody, err)) return false;
-    std::unordered_set<std::string> seen;
-    for (const auto& own : out.playlists) {
-        seen.insert(own.ownerUid + ":" + std::to_string(own.kind));
-    }
-    for (const std::string& item : jsonObjectArray(likedBody, "result")) {
-        size_t pb = 0, pe = 0;
-        if (!jsonValueRange(item, "playlist", pb, pe) || item[pb] != '{') continue;
-        const std::string pl = item.substr(pb, pe - pb);
-        if (jsonText(pl, "available") == "false") continue;
-        YandexAccountPlaylist p = wjPlaylistFromObject(pl, {}, true);
-        if (p.kind <= 0 || p.title.empty() || p.ownerUid.empty()) continue;
-        if (p.ownerUid == uid) continue;
-        if (!seen.insert(p.ownerUid + ":" + std::to_string(p.kind)).second) continue;
-        out.likedPlaylists.push_back(std::move(p));
+    std::string likedErr;
+    size_t likedBegin = 0, likedEnd = 0;
+    const bool likedOk =
+        wjGet("/users/" + uid + "/likes/playlists", token, likedBody, likedErr) &&
+        jsonValueRange(likedBody, "result", likedBegin, likedEnd) &&
+        likedBody[likedBegin] == '[';
+    if (likedOk) {
+        out.likedPlaylistsFetched = true;
+        std::unordered_set<std::string> seen;
+        for (const auto& own : out.playlists) {
+            seen.insert(own.ownerUid + ":" + std::to_string(own.kind));
+        }
+        for (const std::string& item : jsonObjectArray(likedBody, "result")) {
+            size_t pb = 0, pe = 0;
+            if (!jsonValueRange(item, "playlist", pb, pe) || item[pb] != '{') continue;
+            const std::string pl = item.substr(pb, pe - pb);
+            if (jsonText(pl, "available") == "false") continue;
+            YandexAccountPlaylist p = wjPlaylistFromObject(pl, {}, true);
+            if (p.kind <= 0 || p.title.empty() || p.ownerUid.empty()) continue;
+            if (p.ownerUid == uid) continue;
+            if (!seen.insert(p.ownerUid + ":" + std::to_string(p.kind)).second) continue;
+            out.likedPlaylists.push_back(std::move(p));
+        }
     }
     return true;
 }
@@ -2248,6 +2270,10 @@ bool yandexFetchPlaylistTracks(const std::string& token, const std::string& uid,
                                std::vector<YandexWaveTrack>& out, long long* revisionOut,
                                std::string& err) {
     out.clear();
+    if (!validYandexUid(uid) || kind <= 0) {
+        err = "Неверный идентификатор плейлиста";
+        return false;
+    }
     std::string body;
     if (!wjGet("/users/" + uid + "/playlists/" + std::to_string(kind), token, body, err)) {
         return false;
@@ -2272,7 +2298,7 @@ bool yandexFetchPlaylistTracks(const std::string& token, const std::string& uid,
 
 bool yandexRemovePlaylistLike(const std::string& token, const std::string& uid,
                               const std::string& ownerUid, int kind, std::string& err) {
-    if (token.empty() || uid.empty() || ownerUid.empty() || kind <= 0) {
+    if (token.empty() || !validYandexUid(uid) || !validYandexUid(ownerUid) || kind <= 0) {
         err = "Недостаточно данных для снятия лайка";
         return false;
     }
@@ -2288,7 +2314,7 @@ bool yandexRemovePlaylistLike(const std::string& token, const std::string& uid,
         return false;
     }
     const std::string result = jsonText(response, "result");
-    if (!result.empty() && result != "ok") {
+    if (result != "ok") {
         err = "Яндекс Музыка не сняла лайк с плейлиста";
         return false;
     }

@@ -514,7 +514,9 @@ void App::drawSidebarPins(Renderer& r) {
             const bool valid = anim.target >= 0 &&
                                anim.target < static_cast<int>(accountPlaylists_.size());
             if (valid) ensurePlaylistCover(anim.target);
-            if (valid && r.hasCoverImage(kPlaylistCoverBase + anim.target)) {
+            if (valid && anim.target < static_cast<int>(playlistCoverLoaded_.size()) &&
+                playlistCoverLoaded_[anim.target] &&
+                r.hasCoverImage(kPlaylistCoverBase + anim.target)) {
                 r.addImage(5, cov, kPlaylistCoverBase + anim.target, 8.f, 1.f, a);
             } else {
                 r.artCover(5, cov, ART_BARS,
@@ -621,7 +623,11 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
             const auto& playlists = playlistsNow();
             if (queuePlaylistIndex_ >= 0 && queuePlaylistIndex_ < static_cast<int>(playlists.size())) {
                 label = "Сейчас из плейлиста «" + playlists[queuePlaylistIndex_].title + "»";
-                imageSlot = kPlaylistCoverBase + queuePlaylistIndex_;
+                ensurePlaylistCover(queuePlaylistIndex_);
+                if (queuePlaylistIndex_ < static_cast<int>(playlistCoverLoaded_.size()) &&
+                    playlistCoverLoaded_[queuePlaylistIndex_]) {
+                    imageSlot = kPlaylistCoverBase + queuePlaylistIndex_;
+                }
             } else {
                 label = "Сейчас из плейлиста";
             }
@@ -1653,7 +1659,8 @@ void App::drawPlaylist(Renderer& r) {
             accountLibraryLoaded_ && selectedPlaylist_ >= 0 &&
             selectedPlaylist_ < static_cast<int>(accountPlaylists_.size()) &&
             accountPlaylists_[selectedPlaylist_].kind > 0 &&
-            !accountPlaylists_[selectedPlaylist_].liked;
+            !accountPlaylists_[selectedPlaylist_].liked && !playlistReorderBusy_ &&
+            !(playlistLoading_ && playlistLoadingIndex_ == selectedPlaylist_);
         const bool dragAnimated = trackDragActive_ && trackDragPlaylist_ == selectedPlaylist_ &&
                                   static_cast<int>(trackDragRowKeys_.size()) == n;
         const float ease = 1.f - std::exp(-static_cast<float>(dt_) * 13.f);
@@ -3150,7 +3157,8 @@ void App::drawTrackMenu(Renderer& r) {
                                       rgba(0xffffff, 0.03f * h));
             ensurePlaylistCover(i);
             const Rect thumb{bx + 10.f, y + 6.f, 32.f, 32.f};
-            if (r.hasCoverImage(kPlaylistCoverBase + i)) {
+            if (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i] &&
+                r.hasCoverImage(kPlaylistCoverBase + i)) {
                 r.addImage(7, thumb, kPlaylistCoverBase + i, 9.f, 1.f, 1.f);
             } else {
                 r.artCover(7, thumb, ART_BARS,

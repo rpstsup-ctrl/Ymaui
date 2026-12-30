@@ -68,7 +68,7 @@ private:
         UPDATE_INSTALLING = 4
     };
     enum IconSlot {
-        ICON_NAV_VIBE = 3900,
+        ICON_NAV_VIBE = 4000,
         ICON_NAV_COLLECTION,
         ICON_LIKE,
         ICON_LIKED,
@@ -97,6 +97,9 @@ private:
     static constexpr int kLikedCoverSlot = 3800;
     static constexpr int kPlaylistCoverBase = 3810;
     static constexpr int kMaxAccountPlaylists = 100;
+    static_assert(kPlaylistCoverBase + kMaxAccountPlaylists <= ICON_NAV_VIBE,
+                  "playlist covers overlap icon slots");
+    static_assert(ICON_LAST <= 4096, "icon slots exceed the cover table");
 
     struct Region {
         int id = 0;
@@ -231,6 +234,7 @@ private:
     void toggleLikedPin();
     void playPinnedLiked();
     std::vector<int> allLikedIds() const;
+    void cancelPendingPinnedPlay();
     void beginWaveRemoval(int waveId);
     void beginPlaylistRemoval(const std::string& key);
     float waveRemovalProgress(int waveId) const;
@@ -439,7 +443,10 @@ private:
     std::unordered_map<std::string, int> dynamicByYandexId_;
     bool accountLibraryLoaded_ = false;
     bool accountLibraryFetching_ = false;
+    std::string libraryUid_;
     double libraryRefreshAt_ = -10.0;
+    int likedFetchFailures_ = 0;
+    double likedRefreshRetryAt_ = -10.0;
     std::string accountUid_;
     std::string accountName_;
     std::vector<Playlist> accountPlaylists_;

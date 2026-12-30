@@ -103,6 +103,7 @@ struct YandexAccountLibrary {
     std::vector<std::string> dislikedIds;
     std::vector<YandexAccountPlaylist> playlists;
     std::vector<YandexAccountPlaylist> likedPlaylists;
+    bool likedPlaylistsFetched = false;
 };
 
 bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& out,
