@@ -13,7 +13,7 @@
 ### Changed
 
 - The "My Wave" heading is now about 28% less bright (two 15% steps).
-- The animated backdrop wave is now another 10% less bright.
+- The ASCII wave is brighter: about 3.5% brighter than in 0.3.2.
 - On pause, the "My Wave" heading fades out and desaturates together with the backdrop
   wave, then returns to its normal look on resume.
 - On the playlists page, next to "Вы собрали · N", there is now a "Tiles / List" switch.
