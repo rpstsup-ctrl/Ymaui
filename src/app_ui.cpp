@@ -1816,7 +1816,8 @@ void App::drawExpandedPlayer(Renderer& r) {
     if (anim <= 0.003f) return;
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
-    const int layer = 6;
+    const int layer = 5;
+    const int controlLayer = 6;
     r.setGlobalAlpha(anim);
     addRegion(RID_EXPANDED_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
 
@@ -1898,7 +1899,7 @@ void App::drawExpandedPlayer(Renderer& r) {
 
     const float controls = easeOutCubic(clampf(expandedControlsAnim_, 0.f, 1.f));
     if (expandedOpen_ && controls > 0.02f) {
-        r.addShape(layer, cover, 14.f, rgba(0x000000, 0.34f * controls),
+        r.addShape(controlLayer, cover, 14.f, rgba(0x000000, 0.34f * controls),
                    rgba(0x000000, 0.50f * controls));
         auto glass = [&](const Rect& rr, int rid) {
             const float h = hoverAmt(rid);
@@ -1910,7 +1911,7 @@ void App::drawExpandedPlayer(Renderer& r) {
                 top = brighten(top, 0.85f);
                 bot = brighten(bot, 0.85f);
             }
-            r.addShape(layer, rr, rr.w * 0.5f, top, bot, 1.f,
+            r.addShape(controlLayer, rr, rr.w * 0.5f, top, bot, 1.f,
                        rgba(0xffffff, (0.10f + 0.12f * h) * controls));
             addRegion(rid, rr, CUR_HAND);
         };
@@ -1930,9 +1931,9 @@ void App::drawExpandedPlayer(Renderer& r) {
         {
             const float h = hoverAmt(RID_EXPANDED_MORE);
             const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
-            if (!drawIcon(r, layer, ICON_MORE,
+            if (!drawIcon(r, controlLayer, ICON_MORE,
                           Rect{moreR.cx() - 10.f, moreR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, layer, moreR.cx(), moreR.cy(), "...", 15.f, ic);
+                drawCentered(r, controlLayer, moreR.cx(), moreR.cy(), "...", 15.f, ic);
             }
         }
         glass(likeR, RID_EXPANDED_LIKE);
@@ -1941,9 +1942,9 @@ void App::drawExpandedPlayer(Renderer& r) {
             const bool liked = liked_[current_] != 0;
             const Col ic =
                 alpha(mixc(liked ? rgba(0xff628f) : rgba(0xe7e3de), rgba(0xffffff), h), controls);
-            if (!drawIcon(r, layer, liked ? ICON_LIKED : ICON_LIKE,
+            if (!drawIcon(r, controlLayer, liked ? ICON_LIKED : ICON_LIKE,
                           Rect{likeR.cx() - 10.f, likeR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawHeart(r, layer, likeR.cx(), likeR.cy(), 8.5f, liked, ic, controls);
+                drawHeart(r, controlLayer, likeR.cx(), likeR.cy(), 8.5f, liked, ic, controls);
             }
         }
 
@@ -1951,18 +1952,18 @@ void App::drawExpandedPlayer(Renderer& r) {
         {
             const float h = hoverAmt(RID_EXPANDED_PREV);
             const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
-            if (!drawIcon(r, layer, ICON_PREV,
+            if (!drawIcon(r, controlLayer, ICON_PREV,
                           Rect{prevR.cx() - 10.f, prevR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, layer, prevR.cx(), prevR.cy(), "|<", 15.f, ic);
+                drawCentered(r, controlLayer, prevR.cx(), prevR.cy(), "|<", 15.f, ic);
             }
         }
         glass(nextR, RID_EXPANDED_NEXT);
         {
             const float h = hoverAmt(RID_EXPANDED_NEXT);
             const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
-            if (!drawIcon(r, layer, ICON_NEXT,
+            if (!drawIcon(r, controlLayer, ICON_NEXT,
                           Rect{nextR.cx() - 10.f, nextR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, layer, nextR.cx(), nextR.cy(), ">|", 15.f, ic);
+                drawCentered(r, controlLayer, nextR.cx(), nextR.cy(), ">|", 15.f, ic);
             }
         }
         glass(repeatR, RID_EXPANDED_REPEAT);
@@ -1970,25 +1971,25 @@ void App::drawExpandedPlayer(Renderer& r) {
             const float h = hoverAmt(RID_EXPANDED_REPEAT);
             const Col base = repeatTrack_ ? rgba(0xffe500) : rgba(0xe7e3de);
             const Col ic = alpha(mixc(base, rgba(0xffffff), h * 0.6f), controls);
-            if (!drawIcon(r, layer, ICON_REPEAT,
+            if (!drawIcon(r, controlLayer, ICON_REPEAT,
                           Rect{repeatR.cx() - 10.f, repeatR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, layer, repeatR.cx(), repeatR.cy(), "R", 14.5f, ic);
+                drawCentered(r, controlLayer, repeatR.cx(), repeatR.cy(), "R", 14.5f, ic);
             }
         }
         {
             const float h = hoverAmt(RID_EXPANDED_PLAY);
             const Col top = alpha(mixc(rgba(0xffef2b), rgba(0xffff6a), h), controls);
             const Col bot = alpha(mixc(rgba(0xf4d600), rgba(0xffe73e), h), controls);
-            r.addShape(layer, playR, playR.w * 0.5f, top, bot);
+            r.addShape(controlLayer, playR, playR.w * 0.5f, top, bot);
             addRegion(RID_EXPANDED_PLAY, playR, CUR_HAND);
             const Col ink = rgba(0x0b0b0c, controls);
             if (playing_ && audioState_ == AUDIO_LOADING) {
                 static const char spin[] = {'|', '/', '-', '\\'};
                 char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-                drawCentered(r, layer, playR.cx(), playR.cy(), s, 24.f, ink);
-            } else if (!drawIcon(r, layer, playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
+                drawCentered(r, controlLayer, playR.cx(), playR.cy(), s, 24.f, ink);
+            } else if (!drawIcon(r, controlLayer, playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
                                  Rect{playR.cx() - 13.f, playR.cy() - 13.f, 26.f, 26.f}, ink)) {
-                drawCentered(r, layer, playR.cx(), playR.cy(), playing_ ? "||" : ">", 24.f, ink);
+                drawCentered(r, controlLayer, playR.cx(), playR.cy(), playing_ ? "||" : ">", 24.f, ink);
             }
         }
     }
@@ -3350,7 +3351,7 @@ void App::draw(Renderer& r) {
         }
     }
     drawSidebarContent(r, 2);
-    drawSidebarPins(r);
+    if (expandedAnim_ <= 0.004f) drawSidebarPins(r);
     drawWaveSearch(r);
     if (screen_ != SCR_WAVE) drawMiniPlayer(r);
     drawUpdateButton(r);
