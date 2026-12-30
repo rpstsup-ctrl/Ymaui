@@ -4,6 +4,12 @@
 
 ## 0.3.3 — My Wave heading and a list view for the collection
 
+### Fixed
+
+- Launching the app again, including from a shortcut pinned to the taskbar, no longer
+  creates a second copy: it shows the already running window, even when it is hidden in
+  the tray. Previously several copies and several tray icons could appear.
+
 ### Changed
 
 - The "My Wave" heading is now 15% less bright.

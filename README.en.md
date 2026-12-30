@@ -104,6 +104,8 @@ with Microsoft; the certificate is not included in the repository.
   with the "Exit" button in this panel. If Windows does not allow the icon to be
   created, closing asks whether to close the app. While the window is hidden in the tray,
   Direct3D resources are released and recreated on return together with the covers.
+  Launching again from a shortcut or the taskbar does not open a second copy; it shows the
+  already running window, including when it is hidden in the tray.
 - **My Wave** via official Rotor sessions: `rotor/session/new`, `tracks`, and the
   `trackStarted`, `trackFinished`, `skip`, `like`, and `unlike` feedbacks (plus
   `dislike`/`undislike` from the track menu). The queue is replenished in advance.

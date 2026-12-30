@@ -31,6 +31,7 @@ bool resumeRenderer(Runtime& rt, bool showError);
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayCallbackMsg = WM_APP + 21;
+constexpr UINT kWmYmauiActivate = WM_APP + 22;
 constexpr int kTrayWidth = 148;
 constexpr int kTrayHeight = 104;
 
@@ -519,6 +520,17 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
+        case kWmYmauiActivate: {
+            if (!rt) return 0;
+            if (g_trayHidden) {
+                trayRestoreWindow(hwnd);
+            } else {
+                if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+                else ShowWindow(hwnd, SW_SHOW);
+                SetForegroundWindow(hwnd);
+            }
+            return 0;
+        }
         case WM_CLOSE: {
             if (!g_exitRequested) {
                 trayHideToTray(hwnd);
@@ -635,6 +647,24 @@ int runApp(HINSTANCE instance) {
         std::fflush(stdout);
         if (argv) LocalFree(argv);
         return out.find("FAIL") == std::string::npos ? 0 : 1;
+    }
+    HANDLE singleInstanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\YmauiSingleInstance");
+    if (singleInstanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        bool found = false;
+        for (int attempt = 0; attempt < 40 && !found; ++attempt) {
+            for (HWND existing = FindWindowExW(nullptr, nullptr, L"YmauiWindow", nullptr); existing;
+                 existing = FindWindowExW(nullptr, existing, L"YmauiWindow", nullptr)) {
+                found = true;
+                DWORD pid = 0;
+                GetWindowThreadProcessId(existing, &pid);
+                if (pid) AllowSetForegroundWindow(pid);
+                PostMessageW(existing, kWmYmauiActivate, 0, 0);
+            }
+            if (!found) Sleep(50);
+        }
+        CloseHandle(singleInstanceMutex);
+        if (argv) LocalFree(argv);
+        return 0;
     }
     g_instance = instance;
     g_taskbarCreatedMsg = RegisterWindowMessageW(L"TaskbarCreated");
@@ -813,6 +843,7 @@ int runApp(HINSTANCE instance) {
     rt.initOk = false;
     rt.renderer.shutdown();
     if (SUCCEEDED(comInit)) CoUninitialize();
+    if (singleInstanceMutex) CloseHandle(singleInstanceMutex);
     return 0;
 }
 
