@@ -13,6 +13,7 @@
 ### Changed
 
 - The "My Wave" heading is now 15% less bright.
+- The animated backdrop wave is now another 10% less bright.
 - On pause, the "My Wave" heading fades out and desaturates together with the backdrop
   wave, then returns to its normal look on resume.
 - On the playlists page, next to "Вы собрали · N", there is now a "Tiles / List" switch.

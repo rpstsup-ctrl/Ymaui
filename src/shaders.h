@@ -331,6 +331,7 @@ float4 main(In i) : SV_TARGET {
     outCol = lerp(outCol, float3(lum, lum, lum), idle * 0.86);
     outCol *= lerp(0.64, 1.0, activity);
     outCol *= 1.0 + idle * 0.065 * sin(uP2.w * 1.25 + 0.6);
+    outCol *= 0.90;
     a *= lerp(0.68, 1.0, activity);
     return float4(outCol * a, a);
 }
