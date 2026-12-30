@@ -17,6 +17,9 @@ public:
 
     bool init(HWND hwnd, int width, int height, const std::string& assetDir = {});
     void shutdown();
+    void suspend();
+    bool resume();
+    bool suspended() const { return suspended_; }
     bool resize(int width, int height);
     int width() const { return width_; }
     int height() const { return height_; }
@@ -98,6 +101,8 @@ private:
     };
 
     bool createDeviceAndSwap(HWND hwnd, int width, int height);
+    bool createResources();
+    void releaseResources();
     bool createTargets();
     bool createPipelines();
     bool createBuffers();
@@ -114,6 +119,7 @@ private:
     HWND hwnd_ = nullptr;
     int width_ = 0;
     int height_ = 0;
+    bool suspended_ = true;
     double frameTime_ = 0.0;
     float globalAlpha_ = 1.f;
     std::string error_;

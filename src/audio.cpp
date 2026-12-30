@@ -19,6 +19,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -299,8 +300,199 @@ bool fileExists(const std::wstring& path) {
     return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-bool downloadPreview(const std::string& id, const std::string& token, const std::wstring& cacheDir,
-                     const std::wstring& file, std::string& err) {
+constexpr unsigned long long kCacheLimitBytes = 512ull * 1024ull * 1024ull;
+
+std::mutex g_cachePinMutex;
+std::unordered_map<std::wstring, int> g_cachePins;
+
+std::wstring cachePathKey(const std::wstring& path) {
+    wchar_t full[2048]{};
+    const DWORD n =
+        GetFullPathNameW(path.c_str(), static_cast<DWORD>(std::size(full)), full, nullptr);
+    std::wstring key = n && n < std::size(full) ? std::wstring(full, n) : path;
+    if (!key.empty()) CharLowerBuffW(key.data(), static_cast<DWORD>(key.size()));
+    return key;
+}
+
+// Pinned paths are cache entries that a pending download, the loaded clip, a
+// streaming reader or a fading-out voice still needs. Pins are ref-counted so
+// the worker and the UI thread can protect the same path independently.
+void cachePin(const std::wstring& path) {
+    if (path.empty()) return;
+    const std::wstring key = cachePathKey(path);
+    std::lock_guard<std::mutex> lock(g_cachePinMutex);
+    ++g_cachePins[key];
+}
+
+void cacheUnpin(const std::wstring& path) {
+    if (path.empty()) return;
+    const std::wstring key = cachePathKey(path);
+    std::lock_guard<std::mutex> lock(g_cachePinMutex);
+    const auto it = g_cachePins.find(key);
+    if (it == g_cachePins.end()) return;
+    if (--it->second <= 0) g_cachePins.erase(it);
+}
+
+std::wstring lowerWide(std::wstring s) {
+    if (!s.empty()) CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+    return s;
+}
+
+bool endsWithWide(const std::wstring& s, const wchar_t* suffix) {
+    const size_t n = wcslen(suffix);
+    return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
+}
+
+// Only recognisable cache ids are touched: <id>.mp3 and <id>.full.mp3 where
+// <id> is the cacheSafeId() alphabet and contains a digit (Yandex track ids
+// are numeric or UUIDs). Covers, notes and user files in the cache folder are
+// never candidates for eviction.
+bool cacheMp3Name(const std::wstring& name, bool& full) {
+    const std::wstring lower = lowerWide(name);
+    size_t baseLen = 0;
+    if (endsWithWide(lower, L".full.mp3")) {
+        full = true;
+        baseLen = lower.size() - 9;
+    } else if (endsWithWide(lower, L".mp3")) {
+        full = false;
+        baseLen = lower.size() - 4;
+    } else {
+        return false;
+    }
+    if (baseLen == 0 || baseLen > 120) return false;
+    bool digit = false;
+    for (size_t i = 0; i < baseLen; ++i) {
+        const wchar_t c = lower[i];
+        const bool ok = (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'z') || c == L'-' ||
+                        c == L'_';
+        if (!ok) return false;
+        if (c >= L'0' && c <= L'9') digit = true;
+    }
+    return digit;
+}
+
+bool cachePartName(const std::wstring& name) {
+    const std::wstring lower = lowerWide(name);
+    std::wstring base = lower;
+    if (endsWithWide(lower, L".part.tmp")) {
+        base = lower.substr(0, lower.size() - 9);
+    } else if (endsWithWide(lower, L".part")) {
+        base = lower.substr(0, lower.size() - 5);
+    } else {
+        return false;
+    }
+    bool full = false;
+    return cacheMp3Name(base, full);
+}
+
+bool cacheDecodeName(const std::wstring& name) {
+    const std::wstring lower = lowerWide(name);
+    if (lower.rfind(L"decode_", 0) != 0 || !endsWithWide(lower, L".pcm")) return false;
+    return lower.size() > 11;  // "decode_" + at least one character + ".pcm"
+}
+
+// Opens the file with no sharing allowed. This refuses to remove files that
+// Media Foundation, another instance of Ymaui or a downloader has open.
+bool removeUnusedCacheFile(const std::wstring& path) {
+    {
+        std::lock_guard<std::mutex> lock(g_cachePinMutex);
+        if (g_cachePins.find(cachePathKey(path)) != g_cachePins.end()) return false;
+    }
+    HANDLE probe = CreateFileW(path.c_str(), GENERIC_READ | DELETE, 0, nullptr, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (probe == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(probe);
+    return DeleteFileW(path.c_str()) != 0;
+}
+
+void touchCacheFile(const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    SetFileTime(h, nullptr, nullptr, &now);
+    CloseHandle(h);
+}
+
+// Limits our MP3 cache to kCacheLimitBytes, evicting least recently used files
+// first. A cache hit updates the last-write time (see downloadPreview), so
+// "oldest" means "least recently used".
+void evictCache(const std::wstring& cacheDir) {
+    struct Entry {
+        std::wstring path;
+        std::wstring name;
+        unsigned long long size = 0;
+        ULONGLONG stamp = 0;
+    };
+    std::vector<Entry> entries;
+    unsigned long long total = 0;
+    WIN32_FIND_DATAW fd{};
+    HANDLE find = FindFirstFileW((cacheDir + L"\\*").c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const DWORD skip = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT |
+                               FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM |
+                               FILE_ATTRIBUTE_HIDDEN;
+            if (fd.dwFileAttributes & skip) continue;
+            bool full = false;
+            if (!cacheMp3Name(fd.cFileName, full)) continue;
+            Entry e;
+            e.path = cacheDir + L"\\" + fd.cFileName;
+            e.name = fd.cFileName;
+            e.size = (static_cast<unsigned long long>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+            e.stamp = (static_cast<ULONGLONG>(fd.ftLastWriteTime.dwHighDateTime) << 32) |
+                      fd.ftLastWriteTime.dwLowDateTime;
+            total += e.size;
+            entries.push_back(std::move(e));
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    if (total <= kCacheLimitBytes) return;
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        if (a.stamp != b.stamp) return a.stamp < b.stamp;
+        return a.name < b.name;
+    });
+    unsigned removed = 0;
+    unsigned skipped = 0;
+    for (const Entry& e : entries) {
+        if (total <= kCacheLimitBytes) break;
+        if (removeUnusedCacheFile(e.path)) {
+            total -= e.size;
+            ++removed;
+        } else {
+            ++skipped;
+        }
+    }
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[audio] cache evicted=%u skipped=%u remaining=%.1f MiB\n", removed,
+                 skipped, static_cast<double>(total) / (1024.0 * 1024.0));
+#endif
+}
+
+// Removes leftovers of interrupted downloads and the PCM temp files written by
+// older versions (delete-on-close normally leaves none behind).
+void cleanupCacheOrphans(const std::wstring& cacheDir) {
+    std::vector<std::wstring> victims;
+    WIN32_FIND_DATAW fd{};
+    HANDLE find = FindFirstFileW((cacheDir + L"\\*").c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
+                continue;
+            }
+            if (cachePartName(fd.cFileName) || cacheDecodeName(fd.cFileName)) {
+                victims.push_back(cacheDir + L"\\" + fd.cFileName);
+            }
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    for (const std::wstring& path : victims) removeUnusedCacheFile(path);
+}
+
+bool downloadPreview(const std::string& id, const std::string& token, const std::wstring& file,
+                     std::string& err) {
     if (!validTrackId(id)) {
         err = "Некорректный идентификатор трека";
         return false;
@@ -309,6 +501,7 @@ bool downloadPreview(const std::string& id, const std::string& token, const std:
         WIN32_FILE_ATTRIBUTE_DATA fad{};
         if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &fad) &&
             (static_cast<uint64_t>(fad.nFileSizeHigh) << 32 | fad.nFileSizeLow) > 20000) {
+            touchCacheFile(file);
             return true;
         }
     }
@@ -358,59 +551,59 @@ bool downloadPreview(const std::string& id, const std::string& token, const std:
 }
 
 
-struct PcmMapping {
-    HANDLE file = INVALID_HANDLE_VALUE;
-    HANDLE mapping = nullptr;
-    unsigned char* data = nullptr;
-    size_t bytes = 0;
-
-    ~PcmMapping() {
-        if (data) UnmapViewOfFile(data);
-        if (mapping) CloseHandle(mapping);
-        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-    }
-};
-
 struct DecodedClip {
-    std::shared_ptr<PcmMapping> pcm;
     WAVEFORMATEX fmt{};
     double duration = 0.0;
     float gain = 1.f;
+    std::vector<float> envelope;  // raw RMS per envelopeFrames frames
+    size_t envelopeFrames = 0;
 };
 
-bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedClip& out,
-                std::string& err) {
-    std::wstring url = L"file:///";
-    for (wchar_t ch : file) {
-        if (ch == L'\\') url.push_back(L'/');
-        else url.push_back(ch);
+// Opens `file` with Media Foundation and configures it to output 44.1 kHz,
+// stereo, 16-bit PCM. Used both for the one-off analysis pass (on the worker
+// thread) and for the streaming playback reader (on the UI thread).
+bool createPcmReader(const std::wstring& file, IMFSourceReader** readerOut, WAVEFORMATEX* fmtOut,
+                     std::string& err) {
+    *readerOut = nullptr;
+    IMFByteStream* stream = nullptr;
+    HRESULT hr = MFCreateFile(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST, MF_FILEFLAGS_NONE,
+                              file.c_str(), &stream);
+    if (FAILED(hr) || !stream) {
+        err = "Media Foundation не открыл аудиофайл";
+        return false;
     }
     IMFSourceReader* reader = nullptr;
-    HRESULT hr = MFCreateSourceReaderFromURL(url.c_str(), nullptr, &reader);
+    hr = MFCreateSourceReaderFromByteStream(stream, nullptr, &reader);
+    stream->Release();
     if (FAILED(hr) || !reader) {
         err = "Media Foundation не открыл аудиофайл";
         return false;
     }
     IMFMediaType* want = nullptr;
-    MFCreateMediaType(&want);
-    want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-    want->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
-    want->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2);
-    want->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, 44100);
-    want->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-    want->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, 4);
-    want->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 176400);
-    hr = reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), nullptr, want);
-    want->Release();
+    hr = MFCreateMediaType(&want);
+    if (SUCCEEDED(hr) && want) {
+        want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+        want->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+        want->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2);
+        want->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, 44100);
+        want->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        want->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, 4);
+        want->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 176400);
+        hr = reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+                                         nullptr, want);
+        want->Release();
+    }
     if (FAILED(hr)) {
         err = "Не удалось перекодировать аудио в PCM";
         reader->Release();
         return false;
     }
     IMFMediaType* actual = nullptr;
-    hr = reader->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), &actual);
+    hr = reader->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
+                                     &actual);
     if (FAILED(hr) || !actual) {
         err = "Не удалось прочитать формат аудио";
+        if (actual) actual->Release();
         reader->Release();
         return false;
     }
@@ -426,40 +619,77 @@ bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedCli
         reader->Release();
         return false;
     }
-    out.fmt.wFormatTag = WAVE_FORMAT_PCM;
-    out.fmt.nChannels = static_cast<WORD>(channels);
-    out.fmt.nSamplesPerSec = rate;
-    out.fmt.wBitsPerSample = static_cast<WORD>(bits);
-    out.fmt.nBlockAlign = static_cast<WORD>(block);
-    out.fmt.nAvgBytesPerSec = avg ? avg : rate * block;
-    out.fmt.cbSize = 0;
-    static std::atomic<unsigned> tempId{0};
-    const std::wstring pcmPath = pcmDir + L"\\decode_" +
-                                 std::to_wstring(GetCurrentProcessId()) + L"_" +
-                                 std::to_wstring(++tempId) + L".pcm";
-    HANDLE pcmFile = CreateFileW(
-        pcmPath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
-        nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (pcmFile == INVALID_HANDLE_VALUE) {
-        err = "Не удалось создать временный аудиофайл";
-        reader->Release();
-        return false;
+    if (fmtOut) {
+        fmtOut->wFormatTag = WAVE_FORMAT_PCM;
+        fmtOut->nChannels = static_cast<WORD>(channels);
+        fmtOut->nSamplesPerSec = rate;
+        fmtOut->wBitsPerSample = static_cast<WORD>(bits);
+        fmtOut->nBlockAlign = static_cast<WORD>(block);
+        fmtOut->nAvgBytesPerSec = avg ? avg : rate * block;
+        fmtOut->cbSize = 0;
     }
-    unsigned long long totalBytes = 0;
+    *readerOut = reader;
+    return true;
+}
+
+// Decodes the whole MP3 once to measure duration, normalization gain and a
+// small RMS envelope for the visualizer. The PCM is discarded as it is read,
+// so no full-track buffer exists on disk or in memory.
+bool analyzeFile(const std::wstring& file, DecodedClip& out, std::string& err,
+                 const std::atomic<int>* cancelGen = nullptr, int gen = 0) {
+    IMFSourceReader* reader = nullptr;
+    if (!createPcmReader(file, &reader, &out.fmt, err)) return false;
+    const size_t block = out.fmt.nBlockAlign;
+    const size_t channels = std::max<size_t>(1, out.fmt.nChannels);
+    const bool normalize = out.fmt.wBitsPerSample == 16 && block == channels * sizeof(int16_t);
+    const size_t binFrames = std::max<size_t>(512, out.fmt.nSamplesPerSec / 25);
+    out.envelopeFrames = binFrames;
+    const unsigned long long maxPcmBytes = 300ull * 1024ull * 1024ull;
+    std::vector<BYTE> leftover;
+    unsigned long long totalFrames = 0;
     double sumSquares = 0.0;
     double peak = 0.0;
-    const bool normalize = out.fmt.wBitsPerSample == 16;
+    double binSum = 0.0;
+    size_t binCount = 0;
+    auto processFrames = [&](const BYTE* p, size_t frames) {
+        totalFrames += frames;
+        if (!normalize) return;
+        for (size_t f = 0; f < frames; ++f) {
+            double frameSum = 0.0;
+            for (size_t c = 0; c < channels; ++c) {
+                int16_t raw = 0;
+                std::memcpy(&raw, p + (f * channels + c) * sizeof(int16_t), sizeof(raw));
+                const double value = static_cast<double>(raw) / 32768.0;
+                frameSum += value * value;
+                peak = std::max(peak, std::fabs(value));
+            }
+            sumSquares += frameSum;
+            binSum += frameSum;
+            if (++binCount >= binFrames) {
+                out.envelope.push_back(static_cast<float>(
+                    std::sqrt(binSum / (static_cast<double>(binCount) * channels))));
+                binSum = 0.0;
+                binCount = 0;
+            }
+        }
+    };
     bool done = false;
     bool ok = true;
-    while (!done) {
+    while (!done && ok) {
+        if (cancelGen && cancelGen->load(std::memory_order_relaxed) != gen) {
+            err = "Загрузка отменена";
+            ok = false;
+            break;
+        }
         DWORD flags = 0;
         LONGLONG ts = 0;
         IMFSample* sample = nullptr;
-        hr = reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0, nullptr, &flags,
-                                &ts, &sample);
-        if (FAILED(hr)) {
+        HRESULT hr = reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0,
+                                        nullptr, &flags, &ts, &sample);
+        if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR)) {
             err = "Ошибка чтения аудиопотока";
             ok = false;
+            if (sample) sample->Release();
             break;
         }
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM) done = true;
@@ -469,28 +699,27 @@ bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedCli
                 BYTE* data = nullptr;
                 DWORD len = 0;
                 if (SUCCEEDED(buffer->Lock(&data, nullptr, &len)) && data) {
-                    if (totalBytes + len > 300ull * 1024ull * 1024ull) {
+                    if (totalFrames * block + len > maxPcmBytes) {
                         err = "Аудиофайл слишком большой";
                         ok = false;
                     } else if (len) {
-                        DWORD written = 0;
-                        if (!WriteFile(pcmFile, data, len, &written, nullptr) || written != len) {
-                            err = "Не удалось сохранить аудио в кэш";
-                            ok = false;
-                        } else {
-                            totalBytes += len;
-                            if (normalize) {
-                                const size_t count = len / sizeof(int16_t);
-                                const int16_t* samples =
-                                    reinterpret_cast<const int16_t*>(data);
-                                for (size_t i = 0; i < count; ++i) {
-                                    const double value =
-                                        static_cast<double>(samples[i]) / 32768.0;
-                                    sumSquares += value * value;
-                                    peak = std::max(peak, std::fabs(value));
-                                }
+                        const BYTE* ptr = data;
+                        size_t remaining = len;
+                        if (!leftover.empty()) {
+                            const size_t take = std::min(block - leftover.size(), remaining);
+                            leftover.insert(leftover.end(), ptr, ptr + take);
+                            ptr += take;
+                            remaining -= take;
+                            if (leftover.size() == block) {
+                                processFrames(leftover.data(), 1);
+                                leftover.clear();
                             }
                         }
+                        const size_t frames = remaining / block;
+                        if (frames) processFrames(ptr, frames);
+                        ptr += frames * block;
+                        remaining -= frames * block;
+                        leftover.insert(leftover.end(), ptr, ptr + remaining);
                     }
                     buffer->Unlock();
                 }
@@ -498,39 +727,21 @@ bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedCli
             }
             sample->Release();
         }
-        if (!ok) break;
     }
     reader->Release();
-    if (!ok) {
-        CloseHandle(pcmFile);
-        return false;
-    }
-    totalBytes -= totalBytes % out.fmt.nBlockAlign;
-    if (totalBytes == 0) {
-        CloseHandle(pcmFile);
+    if (!ok) return false;
+    if (totalFrames == 0) {
         err = "В аудиофайле нет звука";
         return false;
     }
-    HANDLE mapping = CreateFileMappingW(pcmFile, nullptr, PAGE_READONLY, 0, 0, nullptr);
-    void* view = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) : nullptr;
-    if (!mapping || !view) {
-        if (view) UnmapViewOfFile(view);
-        if (mapping) CloseHandle(mapping);
-        CloseHandle(pcmFile);
-        err = "Не удалось подготовить аудио к воспроизведению";
-        return false;
+    if (normalize && binCount > 0) {
+        out.envelope.push_back(static_cast<float>(
+            std::sqrt(binSum / (static_cast<double>(binCount) * channels))));
     }
-    auto pcm = std::make_shared<PcmMapping>();
-    pcm->file = pcmFile;
-    pcm->mapping = mapping;
-    pcm->data = static_cast<unsigned char*>(view);
-    pcm->bytes = static_cast<size_t>(totalBytes);
-    out.pcm = std::move(pcm);
-    out.duration =
-        static_cast<double>(totalBytes / out.fmt.nBlockAlign) / out.fmt.nSamplesPerSec;
+    out.duration = static_cast<double>(totalFrames) / out.fmt.nSamplesPerSec;
     // Level-match tracks using RMS, capped by peak headroom so normalization never clips.
     if (normalize) {
-        const size_t count = static_cast<size_t>(totalBytes) / sizeof(int16_t);
+        const size_t count = static_cast<size_t>(totalFrames) * channels;
         if (count && peak > 0.0005) {
             const double rms = std::sqrt(sumSquares / static_cast<double>(count));
             if (rms > 0.0005) {
@@ -548,6 +759,42 @@ bool decodeFile(const std::wstring& file, const std::wstring& pcmDir, DecodedCli
     return true;
 }
 
+// Opens an independent streaming reader for playback. The reader lives on the
+// UI thread only; seeking is delegated to Media Foundation, which seeks on
+// MP3 frame boundaries.
+bool openStreamReader(const std::wstring& file, const WAVEFORMATEX& fmt, double seconds,
+                      IMFSourceReader*& readerOut, std::string& err) {
+    readerOut = nullptr;
+    IMFSourceReader* reader = nullptr;
+    WAVEFORMATEX actual{};
+    if (!createPcmReader(file, &reader, &actual, err)) return false;
+    if (actual.wFormatTag != fmt.wFormatTag || actual.nChannels != fmt.nChannels ||
+        actual.nSamplesPerSec != fmt.nSamplesPerSec ||
+        actual.wBitsPerSample != fmt.wBitsPerSample || actual.nBlockAlign != fmt.nBlockAlign) {
+        err = "Формат аудио изменился";
+        reader->Release();
+        return false;
+    }
+    if (seconds > 0.0) {
+        PROPVARIANT pos{};
+        pos.vt = VT_I8;
+        pos.hVal.QuadPart = static_cast<LONGLONG>(seconds * 10000000.0);
+        static const GUID nullTimeFormat{};
+        const HRESULT hr = reader->SetCurrentPosition(nullTimeFormat, pos);
+        if (FAILED(hr)) {
+            err = "Не удалось перемотать аудио";
+            reader->Release();
+            return false;
+        }
+    }
+    readerOut = reader;
+    return true;
+}
+
+constexpr double kStreamLeadSeconds = 2.0;
+constexpr double kStreamChunkSeconds = 0.25;
+constexpr double kStreamPreloadSeconds = 1.0;
+constexpr double kStreamTickDecodeSeconds = 0.25;
 }  // namespace
 
 struct AudioEngine::Impl {
@@ -566,12 +813,30 @@ struct AudioEngine::Impl {
     bool doneReady = false;
     std::string doneError;
     DecodedClip doneClip;
+    std::wstring doneFile;  // pinned cached MP3 waiting for poll()
     bool resultTaken = true;
     std::thread worker;
 
-    struct VoiceSlot {
+    struct Chunk {
+        std::vector<BYTE> data;
+        size_t frames = 0;
+    };
+
+    // A playing (or fading-out) stream. `chunks` holds the PCM memory handed
+    // to XAudio2; a chunk is freed only after XAudio2 reports it is no longer
+    // queued, or after the source voice has been destroyed.
+    struct Stream {
         IXAudio2SourceVoice* voice = nullptr;
-        std::shared_ptr<PcmMapping> pcm;
+        IMFSourceReader* reader = nullptr;
+        std::wstring file;  // pinned outgoing path; current clips use Impl::clipFile
+        WAVEFORMATEX fmt{};
+        bool streaming = false;
+        bool eof = false;
+        bool failed = false;
+        size_t liveBuffers = 0;
+        uint64_t queuedFrames = 0;
+        std::deque<Chunk> chunks;
+        std::vector<BYTE> acc;
         float baseGain = 1.f;
         float gain = 0.f;
         float fadeFrom = 0.f;
@@ -582,40 +847,67 @@ struct AudioEngine::Impl {
     };
 
     int activeGen = 0;
+    std::atomic<int> requestedGen{0};  // latest load() generation, read by the worker
     std::wstring cacheDir;
     std::wstring tokenFromEnv;
-    std::shared_ptr<PcmMapping> pcm;
     WAVEFORMATEX fmt{};
     double clipDuration = 0.0;
     std::string clipId;
     float clipGain = 1.f;
+    std::vector<float> envelope;
+    size_t envelopeFrames = 0;
+    std::wstring clipFile;  // pinned cached MP3 of the loaded clip
     bool readyFlag = false;
 
     IXAudio2* xaudio = nullptr;
     IXAudio2MasteringVoice* master = nullptr;
-    VoiceSlot current;
-    VoiceSlot outgoing;
+    Stream current;
+    Stream outgoing;
     bool xaudioTried = false;
     ULONGLONG xaudioRetryAt = 0;
     bool xaudioOk = false;
     float volume = 0.7f;
 
-    void destroySlot(VoiceSlot& slot) {
-        if (slot.voice) {
-            slot.voice->Stop(0, 0);
-            slot.voice->FlushSourceBuffers();
-            slot.voice->DestroyVoice();
+    void releaseReader(Stream& s) {
+        if (s.reader) {
+            s.reader->Release();
+            s.reader = nullptr;
         }
-        slot = VoiceSlot{};
+        s.streaming = false;
     }
 
-    void stopAll() {
-        if (current.voice) {
-            current.voice->Stop(0, 0);
-            current.voice->FlushSourceBuffers();
+    // Stops the audio immediately and frees every PCM chunk. The voice is
+    // destroyed before its buffers are released, so XAudio2 can never read
+    // freed memory.
+    void destroyStream(Stream& s) {
+        if (s.voice) {
+            s.voice->Stop(0, 0);
+            s.voice->FlushSourceBuffers();
+            s.voice->DestroyVoice();
+            s.voice = nullptr;
         }
-        current.fadeDuration = 0.f;
-        destroySlot(outgoing);
+        releaseReader(s);
+        s.chunks.clear();
+        s.acc.clear();
+        s.liveBuffers = 0;
+        s.queuedFrames = 0;
+        s.eof = false;
+        s.failed = false;
+        s.gain = 0.f;
+        s.fadeFrom = 0.f;
+        s.fadeTo = 0.f;
+        s.fadeElapsed = 0.f;
+        s.fadeDuration = 0.f;
+        s.stopWhenFaded = false;
+    }
+
+    void dropOutgoing() {
+        destroyStream(outgoing);
+        if (!outgoing.file.empty()) {
+            cacheUnpin(outgoing.file);
+            outgoing.file.clear();
+        }
+        outgoing = Stream{};
     }
 
     bool ensureXAudio() {
@@ -638,48 +930,161 @@ struct AudioEngine::Impl {
         return true;
     }
 
-    bool installClip(DecodedClip& clip, const std::string& id) {
-        const bool hasXAudio = ensureXAudio();
+    // Frees chunks that XAudio2 has finished with. Buffers are consumed in
+    // submission order, so the number of completed buffers is the difference
+    // between what we submitted and IXAudio2SourceVoice::GetState() reports.
+    void reclaim(Stream& s) {
+        if (!s.voice || s.liveBuffers == 0) return;
+        XAUDIO2_VOICE_STATE state{};
+        s.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+        const size_t queued = state.BuffersQueued;
+        size_t completed = s.liveBuffers > queued ? s.liveBuffers - queued : 0;
+        while (completed > 0 && !s.chunks.empty()) {
+            s.queuedFrames -= std::min<uint64_t>(s.queuedFrames, s.chunks.front().frames);
+            s.chunks.pop_front();
+            --s.liveBuffers;
+            --completed;
+        }
+    }
+
+    bool submitChunk(Stream& s, size_t bytes, bool endOfStream) {
+        bytes -= bytes % s.fmt.nBlockAlign;
+        if (bytes == 0) return true;
+        Chunk chunk;
+        chunk.data.assign(s.acc.begin(), s.acc.begin() + static_cast<ptrdiff_t>(bytes));
+        chunk.frames = bytes / s.fmt.nBlockAlign;
+        s.acc.erase(s.acc.begin(), s.acc.begin() + static_cast<ptrdiff_t>(bytes));
+        s.chunks.push_back(std::move(chunk));
+        XAUDIO2_BUFFER buf{};
+        buf.Flags = endOfStream ? XAUDIO2_END_OF_STREAM : 0;
+        buf.AudioBytes = static_cast<UINT32>(s.chunks.back().data.size());
+        buf.pAudioData = s.chunks.back().data.data();
+        if (FAILED(s.voice->SubmitSourceBuffer(&buf))) {
+            s.chunks.pop_back();
+            s.failed = true;
+            return false;
+        }
+        ++s.liveBuffers;
+        s.queuedFrames += s.chunks.back().frames;
+        return true;
+    }
+
+    // Decodes at most maxDecodeFrames frames this call and keeps up to
+    // kStreamLeadSeconds of PCM queued ahead of the voice. Decoding runs in
+    // small chunks on the UI thread (from tickFade), so the source reader and
+    // the source voice are only ever touched by one thread.
+    void pumpToLead(Stream& s, size_t maxDecodeFrames) {
+        if (!s.voice) return;
+        reclaim(s);
+        if (!s.reader || !s.streaming || s.eof || s.failed || s.fmt.nBlockAlign == 0 ||
+            s.fmt.nSamplesPerSec == 0) {
+            return;
+        }
+        const size_t block = s.fmt.nBlockAlign;
+        const size_t chunkFrames =
+            std::max<size_t>(1, static_cast<size_t>(s.fmt.nSamplesPerSec * kStreamChunkSeconds));
+        const size_t chunkBytes = chunkFrames * block;
+        const uint64_t leadFrames = static_cast<uint64_t>(s.fmt.nSamplesPerSec * kStreamLeadSeconds);
+        size_t budget = maxDecodeFrames;
+        int guard = 0;
+        while (!s.eof && !s.failed && s.queuedFrames < leadFrames && budget > 0 && ++guard <= 128) {
+            while (s.acc.size() >= chunkBytes) {
+                if (!submitChunk(s, chunkBytes, false)) break;
+            }
+            if (s.failed || s.queuedFrames >= leadFrames) break;
+            DWORD flags = 0;
+            LONGLONG ts = 0;
+            IMFSample* sample = nullptr;
+            const HRESULT hr = s.reader->ReadSample(
+                static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), 0, nullptr, &flags, &ts,
+                &sample);
+            if (FAILED(hr) || (flags & MF_SOURCE_READERF_ERROR)) {
+                s.failed = true;
+                if (sample) sample->Release();
+                break;
+            }
+            if (flags & MF_SOURCE_READERF_ENDOFSTREAM) s.eof = true;
+            if (sample) {
+                IMFMediaBuffer* buffer = nullptr;
+                if (SUCCEEDED(sample->ConvertToContiguousBuffer(&buffer)) && buffer) {
+                    BYTE* data = nullptr;
+                    DWORD len = 0;
+                    if (SUCCEEDED(buffer->Lock(&data, nullptr, &len)) && data && len) {
+                        s.acc.insert(s.acc.end(), data, data + len);
+                        const size_t frames = len / block;
+                        budget = frames >= budget ? 0 : budget - frames;
+                        while (s.acc.size() >= chunkBytes) {
+                            if (!submitChunk(s, chunkBytes, false)) break;
+                        }
+                    }
+                    buffer->Unlock();
+                    buffer->Release();
+                }
+                sample->Release();
+            }
+        }
+        if (!s.failed && s.eof) {
+            const size_t remain = s.acc.size() - (s.acc.size() % block);
+            if (remain > 0) submitChunk(s, remain, true);
+            s.acc.clear();
+        }
+        if (s.failed) {
+#ifdef YMAUI_CONSOLE
+            std::fprintf(stderr, "[audio] stream decode failed\n");
+#endif
+            // Keep whatever is already queued; just stop feeding the voice.
+            releaseReader(s);
+        }
+    }
+
+    void installClip(DecodedClip& clip, const std::string& id, const std::wstring& file) {
         if (current.voice) {
             XAUDIO2_VOICE_STATE state{};
             current.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-            const bool keep = state.BuffersQueued > 0 && current.fadeTo <= 0.001f &&
-                              current.gain > 0.001f;
+            const bool keep =
+                state.BuffersQueued > 0 && current.fadeTo <= 0.001f && current.gain > 0.001f;
             if (keep) {
-                destroySlot(outgoing);
+                dropOutgoing();
                 outgoing = std::move(current);
-                outgoing.stopWhenFaded = true;
-                current = VoiceSlot{};
+                current = Stream{};
+                if (!clipFile.empty()) {
+                    outgoing.file = clipFile;  // keep the old track's MP3 pinned while it fades
+                    clipFile.clear();
+                }
+                // The fade lasts 0.22 s; the PCM already queued covers it, so
+                // stop decoding this track and release its reader right away.
+                releaseReader(outgoing);
+                outgoing.streaming = false;
+                if (outgoing.fadeDuration <= 0.f || !outgoing.stopWhenFaded) {
+                    outgoing.fadeFrom = outgoing.gain;
+                    outgoing.fadeTo = 0.f;
+                    outgoing.fadeElapsed = 0.f;
+                    outgoing.fadeDuration = 0.22f;
+                    outgoing.stopWhenFaded = true;
+                }
             } else {
-                destroySlot(current);
+                destroyStream(current);
+                current = Stream{};
             }
+        } else {
+            destroyStream(current);
+            current = Stream{};
         }
-        auto newPcm = std::move(clip.pcm);
-        pcm = newPcm;
+        if (!clipFile.empty()) {
+            cacheUnpin(clipFile);
+            clipFile.clear();
+        }
         fmt = clip.fmt;
         clipDuration = clip.duration;
         clipId = id;
         clipGain = clip.gain;
+        envelope = std::move(clip.envelope);
+        envelopeFrames = clip.envelopeFrames;
         readyFlag = true;
-        current.pcm = newPcm;
-        current.baseGain = clipGain;
-        current.gain = 0.f;
-        current.fadeFrom = 0.f;
-        current.fadeTo = 0.f;
-        current.fadeElapsed = 0.f;
-        current.fadeDuration = 0.f;
-        current.stopWhenFaded = false;
+        clipFile = file;  // pin ownership moves from the worker result to the loaded clip
 #ifdef YMAUI_CONSOLE
         std::fprintf(stderr, "[audio] clip gain=%.2f dur=%.2f\n", clip.gain, clip.duration);
 #endif
-        if (!hasXAudio || !xaudio) return false;
-        HRESULT hr = xaudio->CreateSourceVoice(&current.voice, &fmt);
-        if (FAILED(hr) || !current.voice) {
-            current.voice = nullptr;
-            return false;
-        }
-        current.voice->SetVolume(0.f);
-        return true;
     }
 };
 
@@ -699,10 +1104,12 @@ void workerMain(AudioEngine::Impl* d) {
         }
         DecodedClip clip;
         std::string err;
-        std::wstring file =
+        const std::wstring file =
             d->cacheDir + L"\\" + cacheSafeId(r.id) + (r.token.empty() ? L".mp3" : L".full.mp3");
-        bool ok = downloadPreview(r.id, r.token, d->cacheDir, file, err);
-        if (ok) ok = decodeFile(file, d->cacheDir, clip, err);
+        cachePin(file);
+        bool ok = downloadPreview(r.id, r.token, file, err);
+        if (ok) ok = analyzeFile(file, clip, err, &d->requestedGen, r.gen);
+        bool keepPin = false;
         {
             std::lock_guard<std::mutex> lock(d->m);
             if (r.gen == d->req.gen) {
@@ -710,10 +1117,19 @@ void workerMain(AudioEngine::Impl* d) {
                 d->doneId = r.id;
                 d->doneError = ok ? std::string() : (err.empty() ? "Ошибка загрузки трека" : err);
                 d->doneReady = ok;
-                if (ok) d->doneClip = std::move(clip);
+                d->doneFile.clear();
+                if (ok) {
+                    d->doneClip = std::move(clip);
+                    d->doneFile = file;
+                    keepPin = true;
+                }
                 d->resultTaken = false;
             }
         }
+        if (!keepPin) cacheUnpin(file);
+        // Enforce the cache limit after every successful load. The target
+        // file, the loaded clip and any fading track are pinned and skipped.
+        if (ok) evictCache(d->cacheDir);
         d->cv.notify_all();
     }
     MFShutdown();
@@ -765,6 +1181,10 @@ void AudioEngine::init(const std::string& fallbackDir) {
     } else {
         d_->cacheDir = primary;
     }
+    if (!d_->cacheDir.empty()) {
+        cleanupCacheOrphans(d_->cacheDir);
+        evictCache(d_->cacheDir);
+    }
 #ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[audio] cache root='%s'\n", narrow(d_->cacheDir).c_str());
 #endif
@@ -788,14 +1208,29 @@ void AudioEngine::init(const std::string& fallbackDir) {
 
 void AudioEngine::shutdown() {
     if (!d_) return;
+    d_->destroyStream(d_->current);
+    d_->current = Impl::Stream{};
+    d_->dropOutgoing();
+    if (!d_->clipFile.empty()) {
+        cacheUnpin(d_->clipFile);
+        d_->clipFile.clear();
+    }
     {
         std::lock_guard<std::mutex> lock(d_->m);
         d_->quit = true;
+        d_->resultTaken = true;
     }
+    d_->requestedGen.store(-1, std::memory_order_relaxed);
     d_->cv.notify_all();
     if (d_->worker.joinable()) d_->worker.join();
-    d_->destroySlot(d_->current);
-    d_->destroySlot(d_->outgoing);
+    std::wstring leftoverPin;
+    {
+        std::lock_guard<std::mutex> lock(d_->m);
+        leftoverPin = d_->doneFile;
+        d_->doneFile.clear();
+        d_->doneClip = {};
+    }
+    if (!leftoverPin.empty()) cacheUnpin(leftoverPin);
     if (d_->master) {
         d_->master->DestroyVoice();
         d_->master = nullptr;
@@ -804,26 +1239,34 @@ void AudioEngine::shutdown() {
         d_->xaudio->Release();
         d_->xaudio = nullptr;
     }
+    d_->xaudioOk = false;
 }
 
 void AudioEngine::load(const std::string& yandexId, const std::string& token) {
     if (!d_) return;
+    std::wstring staleFile;
     {
         std::lock_guard<std::mutex> lock(d_->m);
         d_->req.gen += 1;
         d_->req.id = yandexId;
         d_->req.token = token.empty() ? narrow(d_->tokenFromEnv) : token;
         d_->activeGen = d_->req.gen;
+        d_->requestedGen.store(d_->req.gen, std::memory_order_relaxed);
         d_->pending = true;
         d_->doneGen = 0;
         d_->doneReady = false;
         d_->doneError.clear();
         d_->doneClip = {};
+        if (!d_->resultTaken && !d_->doneFile.empty()) staleFile = d_->doneFile;
+        d_->doneFile.clear();
         d_->resultTaken = true;
     }
+    if (!staleFile.empty()) cacheUnpin(staleFile);
     d_->readyFlag = false;
     d_->clipDuration = 0.0;
     d_->clipId = yandexId;
+    d_->envelope.clear();
+    d_->envelopeFrames = 0;
     if (d_->current.voice) {
         XAUDIO2_VOICE_STATE state{};
         d_->current.voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
@@ -843,6 +1286,7 @@ int AudioEngine::poll(std::string& error) {
     if (!d_) return 0;
     DecodedClip clip;
     std::string id;
+    std::wstring file;
     bool failed = false;
     {
         std::unique_lock<std::mutex> lock(d_->m);
@@ -854,16 +1298,24 @@ int AudioEngine::poll(std::string& error) {
         } else {
             clip = std::move(d_->doneClip);
             id = d_->doneId;
+            file = d_->doneFile;
+            d_->doneFile.clear();
         }
     }
     if (failed) {
         d_->readyFlag = false;
-        d_->pcm.reset();
-        d_->destroySlot(d_->current);
-        d_->destroySlot(d_->outgoing);
+        d_->envelope.clear();
+        d_->envelopeFrames = 0;
+        d_->destroyStream(d_->current);
+        d_->current = Impl::Stream{};
+        d_->dropOutgoing();
+        if (!d_->clipFile.empty()) {
+            cacheUnpin(d_->clipFile);
+            d_->clipFile.clear();
+        }
         return -1;
     }
-    d_->installClip(clip, id);
+    d_->installClip(clip, id, file);
     return 1;
 }
 
@@ -872,45 +1324,70 @@ double AudioEngine::duration() const { return d_ ? d_->clipDuration : 0.0; }
 bool AudioEngine::audioAvailable() const { return d_ && (d_->xaudioOk || d_->ensureXAudio()); }
 
 bool AudioEngine::startAt(double seconds) {
-    if (!d_ || !d_->readyFlag || !d_->ensureXAudio() || !d_->current.voice) return false;
-    if (!d_->pcm || !d_->pcm->data || d_->pcm->bytes == 0 || d_->fmt.nBlockAlign == 0 ||
-        d_->fmt.nSamplesPerSec == 0) {
+    if (!d_ || !d_->readyFlag || d_->clipFile.empty() || !d_->ensureXAudio() || !d_->xaudio) {
         return false;
     }
-    const double dur = d_->clipDuration;
-    seconds = std::clamp(seconds, 0.0, std::max(0.0, dur - 0.02));
-    const size_t frames = d_->pcm->bytes / d_->fmt.nBlockAlign;
-    size_t startFrame = static_cast<size_t>(seconds * d_->fmt.nSamplesPerSec);
-    if (startFrame >= frames) startFrame = frames > 0 ? frames - 1 : 0;
-    const size_t offBytes = startFrame * d_->fmt.nBlockAlign;
-    XAUDIO2_BUFFER buf{};
-    buf.Flags = XAUDIO2_END_OF_STREAM;
-    buf.AudioBytes = static_cast<UINT32>(d_->pcm->bytes - offBytes);
-    buf.pAudioData = d_->pcm->data + offBytes;
-    buf.LoopCount = 0;
-    IXAudio2SourceVoice* voice = d_->current.voice;
-    voice->Stop(0, 0);
-    voice->FlushSourceBuffers();
-    voice->SetVolume(0.f);
-    HRESULT hr = voice->SubmitSourceBuffer(&buf);
-    if (FAILED(hr)) return false;
-    hr = voice->Start(0, 0);
-    if (FAILED(hr)) return false;
-    d_->current.baseGain = d_->clipGain;
-    d_->current.gain = 0.f;
-    d_->current.fadeFrom = 0.f;
-    d_->current.fadeTo = 1.f;
-    d_->current.fadeElapsed = 0.f;
-    d_->current.fadeDuration = 0.18f;
-    d_->current.stopWhenFaded = false;
-    voice->SetVolume(0.f);
-    return true;
+    Impl& p = *d_;
+    if (p.fmt.nBlockAlign == 0 || p.fmt.nSamplesPerSec == 0 || p.fmt.nChannels == 0) return false;
+    seconds = std::clamp(seconds, 0.0, std::max(0.0, p.clipDuration - 0.02));
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const double at = attempt == 0 ? seconds : std::max(0.0, seconds - 0.25);
+        // A seek or resume always starts a fresh voice and source reader; the
+        // old voice is fully destroyed before any new PCM buffer is submitted.
+        p.destroyStream(p.current);
+        p.current = Impl::Stream{};
+        Impl::Stream s;
+        s.fmt = p.fmt;
+        s.baseGain = p.clipGain;
+        s.fadeFrom = 0.f;
+        s.fadeTo = 1.f;
+        s.fadeElapsed = 0.f;
+        s.fadeDuration = 0.18f;
+        std::string err;
+        if (!openStreamReader(p.clipFile, p.fmt, at, s.reader, err)) {
+            p.current = Impl::Stream{};
+            return false;
+        }
+        s.streaming = true;
+        HRESULT hr = p.xaudio->CreateSourceVoice(&s.voice, &p.fmt);
+        if (FAILED(hr) || !s.voice) {
+            p.releaseReader(s);
+            p.current = Impl::Stream{};
+            return false;
+        }
+        s.voice->SetVolume(0.f);
+        p.current = std::move(s);
+        p.pumpToLead(p.current,
+                     static_cast<size_t>(p.fmt.nSamplesPerSec * kStreamPreloadSeconds));
+        if (p.current.queuedFrames == 0) {
+            p.destroyStream(p.current);
+            p.current = Impl::Stream{};
+            if (attempt == 0 && seconds > 0.25) continue;  // seek landed past the last MP3 frame
+            return false;
+        }
+        hr = p.current.voice->Start(0, 0);
+        if (FAILED(hr)) {
+            p.destroyStream(p.current);
+            p.current = Impl::Stream{};
+            return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 void AudioEngine::tickFade(float dt) {
-    if (!d_ || dt <= 0.f) return;
-    auto step = [&](Impl::VoiceSlot& slot) {
-        if (!slot.voice || slot.fadeDuration <= 0.f) return;
+    if (!d_) return;
+    Impl& p = *d_;
+    if (p.current.voice) {
+        p.pumpToLead(p.current,
+                     static_cast<size_t>(p.fmt.nSamplesPerSec * kStreamTickDecodeSeconds));
+    }
+    if (dt <= 0.f) return;
+    // Returns true when a fade-out reached silence and the voice should be
+    // stopped and released.
+    auto step = [&](Impl::Stream& slot) {
+        if (!slot.voice || slot.fadeDuration <= 0.f) return false;
         slot.fadeElapsed += dt;
         const float t = std::clamp(slot.fadeElapsed / slot.fadeDuration, 0.f, 1.f);
         const float eased = t * t * (3.f - 2.f * t);
@@ -919,16 +1396,18 @@ void AudioEngine::tickFade(float dt) {
         if (t >= 1.f) {
             slot.fadeDuration = 0.f;
             slot.gain = slot.fadeTo;
-            if (slot.stopWhenFaded && slot.gain <= 0.001f) {
-                slot.voice->Stop(0, 0);
-                slot.voice->FlushSourceBuffers();
-            }
+            if (slot.stopWhenFaded && slot.gain <= 0.001f) return true;
         }
+        return false;
     };
-    step(d_->current);
-    step(d_->outgoing);
-    if (d_->outgoing.voice && d_->outgoing.fadeDuration <= 0.f) {
-        d_->destroySlot(d_->outgoing);
+    if (step(p.current) && p.current.stopWhenFaded) {
+        // The old clip finished fading out during load(); drop it but keep
+        // Impl::clipFile pinned until the next clip is installed or load fails.
+        p.destroyStream(p.current);
+        p.current = Impl::Stream{};
+    }
+    if (p.outgoing.voice) {
+        if (step(p.outgoing) || p.outgoing.fadeDuration <= 0.f) p.dropOutgoing();
     }
 }
 
@@ -939,7 +1418,12 @@ bool AudioEngine::fadeActive() const {
 }
 
 void AudioEngine::stop() {
-    if (d_) d_->stopAll();
+    if (!d_) return;
+    // Immediate silence. readyFlag, duration, the RMS envelope and the pinned
+    // cache file stay intact, so startAt() can resume without a new load().
+    d_->destroyStream(d_->current);
+    d_->current = Impl::Stream{};
+    d_->dropOutgoing();
 }
 
 void AudioEngine::setVolume(float v) {
@@ -961,34 +1445,17 @@ void AudioEngine::setToken(const std::string& token) {
 }
 
 float AudioEngine::levelAt(double seconds) const {
-    if (!d_ || !d_->pcm || !d_->pcm->data || d_->pcm->bytes == 0 ||
-        d_->fmt.nBlockAlign == 0 ||
-        d_->fmt.nSamplesPerSec == 0 ||
-        d_->fmt.wBitsPerSample != 16) {
+    if (!d_ || d_->envelope.empty() || d_->envelopeFrames == 0 ||
+        d_->fmt.nSamplesPerSec == 0 || d_->fmt.wBitsPerSample != 16) {
         return 0.f;
     }
-    const int channels = std::max(1, static_cast<int>(d_->fmt.nChannels));
-    const size_t frames = d_->pcm->bytes / d_->fmt.nBlockAlign;
-    if (frames == 0) return 0.f;
-    size_t start = static_cast<size_t>(std::max(0.0, seconds) * d_->fmt.nSamplesPerSec);
-    const size_t window = std::max<size_t>(512, d_->fmt.nSamplesPerSec / 25);
-    if (start >= frames) start = frames > window ? frames - window : 0;
-    const size_t end = std::min(frames, start + window);
-    const int16_t* samples = reinterpret_cast<const int16_t*>(d_->pcm->data);
-    double sum = 0.0;
-    size_t count = 0;
-    for (size_t f = start; f < end; ++f) {
-        for (int c = 0; c < channels; ++c) {
-            const double v = samples[f * channels + c] / 32768.0;
-            sum += v * v;
-            ++count;
-        }
-    }
-    if (count == 0) return 0.f;
-    const float rms = static_cast<float>(std::sqrt(sum / count));
+    const double limit = std::max(0.0, d_->clipDuration);
+    const double pos = (seconds >= 0.0 ? std::min(seconds, limit) : 0.0) * d_->fmt.nSamplesPerSec;
+    size_t bin = static_cast<size_t>(pos) / d_->envelopeFrames;
+    if (bin >= d_->envelope.size()) bin = d_->envelope.size() - 1;
     // Raw RMS: the wave compares it with its own running average so that
     // constant loudness does not pin the effect at maximum.
-    return std::clamp(rms, 0.f, 1.f);
+    return std::clamp(d_->envelope[bin], 0.f, 1.f);
 }
 
 namespace {

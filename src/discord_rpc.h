@@ -5,8 +5,9 @@
 // Discord Rich Presence over the local IPC pipe (\\.\pipe\discord-ipc-0..9).
 // Connecting, the handshake, retries and reading replies happen on a background thread.
 // All public methods are non-blocking and meant for the UI thread; only kernel32 is used.
-// The Discord application id is always supplied by the caller: an empty clientId is a
-// no-op, so Rich Presence stays off until the app passes a real id.
+// The Discord application id is supplied by the caller. Ymaui passes its public
+// Application ID by default (see readDiscordClientId in app.cpp); an empty clientId
+// is still a no-op.
 class DiscordRpc {
 public:
     DiscordRpc();

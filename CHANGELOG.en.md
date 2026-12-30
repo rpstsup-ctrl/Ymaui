@@ -2,6 +2,91 @@
 
 # Changelog
 
+## 0.3.2 — stable release: streaming audio, bounded cache, and lightweight tray
+
+The first stable release after 0.3.1. It includes the changes from `0.3.2-beta.1` and
+`0.3.2-beta.2` plus the fixes below; the `0.3.2-beta.x` pre-releases are superseded by
+this version. `Install.bat` and auto-update offer it as the latest stable release.
+
+### Fixed
+
+- Non-ASCII paths: settings, pins, wave presets, the pinned order, the "Liked" list, the
+  update script, the audio cache, and cover loading now work with Cyrillic or other
+  non-ASCII Windows user names. Previously tracks would not play and some data was not
+  saved in such a profile.
+- ID collision: with a large track list, clicking the like heart could play a different
+  track. The ID ranges for play, like, and the track menu are now separate.
+- Liked-list parsing is more robust: nested JSON arrays and duplicates are handled, and
+  tracks with `available: false` are excluded from My Wave.
+- Playlist covers no longer disappear after the account library is refreshed.
+- Token changes: background jobs and the audio worker now get a consistent token copy,
+  with no data race on the strings.
+- Settings, pins, waves, order, session data, covers, the liked list, and the update
+  script are written through a temporary file and an atomic replace. A failed write no
+  longer truncates the previous data.
+- Authenticated requests no longer follow redirects, and other requests cannot downgrade
+  HTTPS to HTTP. Track IDs are validated, and cache file names are sanitized.
+- Update: the window closes before background threads are stopped; the script waits up to
+  120 seconds for the old process and runs `--selftest` on the new exe before replacing
+  files.
+- The installer creates the Start menu shortcut through PowerShell, so it no longer
+  breaks with Cyrillic profile paths.
+- `ResizeBuffers`: on failure the new size is not committed, and the attempt is retried.
+- `--selftest` now also checks a file write and read in a Cyrillic directory.
+- The window close button hides Ymaui in the tray, and a normal minimize sends the
+  window to the taskbar again.
+- If Windows rejects the tray icon, closing asks whether to close the application
+  instead of exiting silently. Icon creation is retried up to three times.
+- The full PCM of the current track is no longer written to a temporary file or kept
+  entirely in memory. An orphaned `decode_*.pcm` from an older version is removed on
+  launch.
+
+### Changed
+
+- Streaming playback: a one-time MP3 analysis computes the duration, normalization gain,
+  and the envelope for the wave; then Media Foundation delivers PCM in 0.25 s chunks with
+  about 2 s queued ahead. Crossfades, pause, seeking, RMS volume leveling, and wave
+  reactivity are preserved.
+- The MP3/preview cache in `%LOCALAPPDATA%\Ymaui\cache` is capped at 512 MiB. When it
+  grows past the limit, the least recently used files are removed; the active and
+  currently playing MP3 files are protected. On the first launch of 0.3.2, excess old
+  files are removed down to this limit.
+- When the window is hidden in the tray, Direct3D resources are released: device,
+  swapchain, backbuffer, covers, font atlases, shaders, pipelines, and buffers. On return
+  they are recreated at the current window size, and covers are loaded again. A normal
+  minimize to the taskbar does not suspend the renderer.
+- Discord RPC is enabled by default and uses the **Ymaui** application (Application ID
+  `1587798577948917804`). The description, tags, and icon are set in the Discord
+  Developer Portal. A custom Application ID can be supplied via
+  `YMAUI_DISCORD_CLIENT_ID`, `discord_client_id.txt` next to `Ymaui.exe`, or
+  `%LOCALAPPDATA%\Ymaui\discord_client_id.txt`.
+- Track covers: an LRU cache of 64 textures instead of unbounded accumulation. An evicted
+  cover is reloaded when you return to the track; downloaded covers in
+  `.ymaui-cache/live` are reused after a restart.
+- Less memory: minimum vertex buffers were reduced from 2×1 MiB to 2×256 KiB; the audio
+  worker starts on first playback rather than at startup. In the control test the private
+  working set dropped by about 2 MB idle and 1.7 MB with playback.
+- Size: the exe is built with `-Os`, `-ffunction-sections`, `-fdata-sections`,
+  `-fno-rtti`, and `--gc-sections`, and became about 37% smaller (2.29 → 1.45 MB). The
+  README icon was reduced, screenshots were converted to WebP, and extra screenshots were
+  removed; the release archive is more than three times smaller.
+- The tray menu is now a compact gray 148×104 block: three small white icons (previous,
+  play/pause, next) at the top and the "Open" and "Exit" text rows below.
+- `Install.bat` accepts an optional shortcut name (fifth argument). This lets you install
+  a build into a separate folder without replacing another installed release.
+- Version `0.3.2` in the window title, tray tooltip, settings, and exe properties.
+- The rendering engine remains Direct3D 11; the rest of the app interface is unchanged.
+
+### Limitations
+
+- Uploading a custom playlist cover is not implemented yet.
+- The Windows system overlay does not show the track cover and cannot seek.
+- Discord RPC shows a status only while Discord for Windows is running.
+- The tray relies on the standard `Shell_NotifyIcon`; third-party taskbar replacements
+  must support Windows notification area icons.
+- Yandex Music search returns the first 20 tracks; without the system `curl.exe`, search
+  covers only the loaded tracks.
+
 ## 0.3.2-beta.2 — compact tray menu and minimize fix
 
 A test build. The stable 0.3.1 release remains available separately; install this version

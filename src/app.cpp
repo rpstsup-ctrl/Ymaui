@@ -370,6 +370,9 @@ bool validDiscordClientId(const std::string& id) {
 }
 
 std::string readDiscordClientId(const std::string& baseDir) {
+    // Application "Ymaui" in the Discord Developer Portal. Environment and files can
+    // still override it for a custom Rich Presence application.
+    constexpr char kDefaultDiscordClientId[] = "1587798577948917804";
     wchar_t envValue[128]{};
     const DWORD n = GetEnvironmentVariableW(L"YMAUI_DISCORD_CLIENT_ID", envValue,
                                             static_cast<DWORD>(std::size(envValue)));
@@ -392,7 +395,7 @@ std::string readDiscordClientId(const std::string& baseDir) {
         value = tryFile(path);
         if (!value.empty()) return value;
     }
-    return {};
+    return kDefaultDiscordClientId;
 }
 
 }  // namespace
@@ -462,7 +465,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3.2-beta.2";
+    appVersion_ = "0.3.2";
     {
         const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
         const size_t lineEnd = version.find_first_of("\r\n");
@@ -474,33 +477,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     loadAppSettings();
     introActive_ = !disableIntroAnimation_;
     introStartedAt_ = -1.0;
-    renderer.loadCoverImage(likedSlot(), baseDir_ + "assets/covers/liked.jpg");
-    const auto& playlists = playlistsNow();
-    for (int i = 0; i < static_cast<int>(playlists.size()); ++i) {
-        renderer.loadCoverImage(kPlaylistCoverBase + i,
-                                baseDir_ + "assets/covers/playlist_" +
-                                    std::to_string(playlists[i].kind) + ".jpg");
-    }
-    static const struct {
-        int slot;
-        const char* file;
-    } icons[] = {
-        {ICON_NAV_VIBE, "nav_vibe"},         {ICON_NAV_COLLECTION, "nav_collection"},
-        {ICON_LIKE, "like"},                 {ICON_LIKED, "liked"},
-        {ICON_SHUFFLE, "shuffle"},           {ICON_DOWNLOAD, "download"},
-        {ICON_MORE, "more"},                 {ICON_SEARCH, "search"},
-        {ICON_VOLUME, "volume"},             {ICON_VOLUME_OFF, "volume_off"},
-        {ICON_PREV, "prev"},                 {ICON_NEXT, "next"},
-        {ICON_CLOSE, "close"},               {ICON_RESET, "reset"},
-        {ICON_ARROW_RIGHT, "arrow_right"},   {ICON_PLAY_PLAIN, "play_plain"},
-        {ICON_PAUSE_PLAIN, "pause_plain"},   {ICON_LIGHTNING, "lightning"},
-        {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "Ymaui_wordmark_small"},
-        {ICON_BRAND_LARGE, "Ymaui_wordmark"}, {ICON_PIN, "pin"},
-    };
-    for (const auto& ic : icons) {
-        const int iconDim = (ic.slot == ICON_BRAND || ic.slot == ICON_BRAND_LARGE) ? 0 : 64;
-        renderer.loadCoverImage(ic.slot, baseDir_ + "assets/icons/" + ic.file + ".png", iconDim);
-    }
+    loadRendererAssets();
     audio_.init(baseDir_);
     {
         const std::string discordId = readDiscordClientId(baseDir_);
@@ -545,6 +522,42 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
         hasInstalledSession_ = !yandexInstalledMusicToken().empty();
     }
     requestUpdateCheck();
+}
+
+void App::loadRendererAssets() {
+    if (!renderer_) return;
+    renderer_->loadCoverImage(likedSlot(), baseDir_ + "assets/covers/liked.jpg");
+    static const struct {
+        int slot;
+        const char* file;
+    } icons[] = {
+        {ICON_NAV_VIBE, "nav_vibe"},         {ICON_NAV_COLLECTION, "nav_collection"},
+        {ICON_LIKE, "like"},                 {ICON_LIKED, "liked"},
+        {ICON_SHUFFLE, "shuffle"},           {ICON_DOWNLOAD, "download"},
+        {ICON_MORE, "more"},                 {ICON_SEARCH, "search"},
+        {ICON_VOLUME, "volume"},             {ICON_VOLUME_OFF, "volume_off"},
+        {ICON_PREV, "prev"},                 {ICON_NEXT, "next"},
+        {ICON_CLOSE, "close"},               {ICON_RESET, "reset"},
+        {ICON_ARROW_RIGHT, "arrow_right"},   {ICON_PLAY_PLAIN, "play_plain"},
+        {ICON_PAUSE_PLAIN, "pause_plain"},   {ICON_LIGHTNING, "lightning"},
+        {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "Ymaui_wordmark_small"},
+        {ICON_BRAND_LARGE, "Ymaui_wordmark"}, {ICON_PIN, "pin"},
+    };
+    for (const auto& ic : icons) {
+        const int iconDim = (ic.slot == ICON_BRAND || ic.slot == ICON_BRAND_LARGE) ? 0 : 64;
+        renderer_->loadCoverImage(ic.slot, baseDir_ + "assets/icons/" + ic.file + ".png", iconDim);
+    }
+}
+
+void App::onRendererResumed() {
+    if (!renderer_) return;
+    loadRendererAssets();
+    // Suspending released every cover/icon texture. Force the prefetcher to
+    // fetch the visible track covers again instead of trusting old "tried" flags.
+    std::fill(coverTried_.begin(), coverTried_.end(), 0);
+    std::fill(coverAttempts_.begin(), coverAttempts_.end(), 0);
+    std::fill(coverRetryAt_.begin(), coverRetryAt_.end(), 0.0);
+    std::fill(playlistCoverLoaded_.begin(), playlistCoverLoaded_.end(), 0);
 }
 
 void App::loadAppSettings() {
@@ -1472,7 +1485,7 @@ void App::scheduleTrackCoverRetry(int index) {
 }
 
 void App::ensureCover(int index) {
-    if (!renderer_ || index < 0 || index >= trackCount()) return;
+    if (!renderer_ || renderer_->suspended() || index < 0 || index >= trackCount()) return;
     drainEvictedCovers();
     if (index < static_cast<int>(coverTried_.size()) && coverTried_[index]) return;
     if (renderer_->hasCoverImage(index)) return;
@@ -1555,7 +1568,7 @@ void App::ensureCover(int index) {
 }
 
 void App::drainEvictedCovers() {
-    if (!renderer_) return;
+    if (!renderer_ || renderer_->suspended()) return;
     int slot = -1;
     while (renderer_->popEvictedCoverSlot(slot)) {
         if (slot >= 0 && slot < static_cast<int>(coverTried_.size())) coverTried_[slot] = 0;
@@ -1563,7 +1576,7 @@ void App::drainEvictedCovers() {
 }
 
 void App::prefetchCovers() {
-    if (!renderer_) return;
+    if (!renderer_ || renderer_->suspended()) return;
     drainEvictedCovers();
     auto ready = [&](int id) {
         return id >= 0 && id < trackCount() && id < static_cast<int>(coverTried_.size()) &&
@@ -2112,6 +2125,7 @@ void App::ensurePlaylistCover(int index) {
         index >= static_cast<int>(accountPlaylists_.size())) {
         return;
     }
+    if (!renderer_ || renderer_->suspended()) return;
     const size_t n = accountPlaylists_.size();
     if (playlistCoverUrls_.size() < n) {
         playlistCoverUrls_.resize(n);
@@ -3707,7 +3721,7 @@ void App::tick(double now, double dt) {
     if (accountLibraryLoaded_ && screen_ == SCR_LIKED && now_ - libraryRefreshAt_ > 6.0) {
         requestAccountLibrary();
     }
-    if (renderer_) prefetchCovers();
+    if (renderer_ && !renderer_->suspended()) prefetchCovers();
     updatePresence();
 }
 

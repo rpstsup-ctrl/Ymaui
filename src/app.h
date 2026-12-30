@@ -23,6 +23,7 @@ public:
 
     void init(Renderer& renderer, const std::string& baseDir);
     void shutdown();
+    void onRendererResumed();
     void resize(int width, int height);
     void tick(double now, double dt);
     void draw(Renderer& renderer);
@@ -281,6 +282,7 @@ private:
     bool drawIcon(Renderer& r, int layer, int slot, Rect rect, Col tint, float alpha = 1.f);
     void ensureCover(int index);
     void drainEvictedCovers();
+    void loadRendererAssets();
     void scheduleTrackCoverRetry(int index);
     void schedulePlaylistCoverRetry(int index);
     bool hasWaveSource() const;

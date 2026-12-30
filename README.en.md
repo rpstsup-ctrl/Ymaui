@@ -4,17 +4,12 @@
 
 # Ymaui
 
-**Version 0.3.2-beta.2.** An unofficial open-source music client for Windows, inspired by
+**Version 0.3.2.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
 
 Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
-
-> **Status:** `0.3.2-beta.2` is a pre-release
-> ([prerelease](https://github.com/rpstsup-ctrl/Ymaui/releases/tag/v0.3.2-beta.2)).
-> The stable release is `0.3.1`; the regular `Install.bat` and auto-update offer stable
-> versions only.
 
 <p align="center">
   <a href="https://github.com/rpstsup-ctrl/Ymaui/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rpstsup-ctrl/Ymaui?style=flat-square&amp;color=ffe500&amp;label=release"></a>
@@ -25,7 +20,7 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
-| | Ymaui 0.3.2-beta.2 | Yandex Music |
+| | Ymaui 0.3.2 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
@@ -47,20 +42,6 @@ Close any running Ymaui before installing.
 The command stays the same from version to version: the installer always fetches the
 latest stable release. The installer source is in the repository root:
 [Install.bat](Install.bat).
-
-### Pre-release 0.3.2-beta.2
-
-This build installs separately from 0.3.1, into its own folder. Close the running Ymaui
-and run:
-
-```bat
-curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=3" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat" v0.3.2-beta.2 "%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2" "" "" "Ymaui 0.3.2-beta.2"
-```
-
-The installer downloads the archive to `%TEMP%`, verifies its SHA-256, installs the app
-to `%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2`, and creates a separate
-"Ymaui 0.3.2-beta.2" shortcut in the Start menu. The `Downloads` folder is not used.
-Pre-releases are not offered by auto-update; stable 0.3.1 remains separate.
 
 ### Manual install from the archive
 
@@ -109,9 +90,9 @@ with Microsoft; the certificate is not included in the repository.
 - **Windows SMTC (System Media Transport Controls):** the title and artist of the
   current track, its status, and its position are visible in the Windows system
   overlay; play/pause, next, and previous track work from there as well.
-- **Discord RPC (experimental):** optionally shows the track title, artist, and time in
-  your Discord profile. Enabled after you specify an Application ID; see
-  [Discord RPC](#discord-rpc).
+- **Discord RPC:** shows the track title, artist, and time in your Discord profile while
+  Discord for Windows is running. Enabled by default; you can point it at your own
+  Discord application — see [Discord RPC](#discord-rpc).
 - **Smooth track transitions and even volume:** the old track fades out briefly and the
   new one fades in (crossfade); volume is leveled by RMS with peak limiting.
 - **Minimize and tray:** a normal minimize sends the window to the taskbar, while the
@@ -119,7 +100,8 @@ with Microsoft; the certificate is not included in the repository.
   gray panel: three small white Previous, Play/Pause, and Next icons, with "Open" and
   "Exit" below. Double-clicking the icon brings the window back. You can quit completely
   with the "Exit" button in this panel. If Windows does not allow the icon to be
-  created, closing asks whether to close the app.
+  created, closing asks whether to close the app. While the window is hidden in the tray,
+  Direct3D resources are released and recreated on return together with the covers.
 - **My Wave** via official Rotor sessions: `rotor/session/new`, `tracks`, and the
   `trackStarted`, `trackFinished`, `skip`, `like`, and `unlike` feedbacks (plus
   `dislike`/`undislike` from the track menu). The queue is replenished in advance.
@@ -190,27 +172,31 @@ with Microsoft; the certificate is not included in the repository.
   like from the app appears in the list immediately and rolls back on error.
 - **Player:** full playback with an account (including UGC), a mini player, seeking,
   volume, shuffle, media keys, and the `Space`, `←`, `→`, `↑`, `↓` hotkeys.
+- **Streaming audio and cache:** Media Foundation decodes the MP3 in chunks during
+  playback; the full PCM is never written to disk. The MP3 cache in
+  `%LOCALAPPDATA%\Ymaui\cache` is capped at 512 MiB: least recently used files are
+  removed, and temporary files from interrupted downloads and older versions are cleaned
+  on launch. RMS volume leveling and wave reactivity are preserved.
 
 ## Discord RPC
 
-**Experimental feature.** Behavior may change.
+RPC is enabled by default and uses the **Ymaui** Discord application (Application ID
+`1587798577948917804`). While Discord for Windows is running, your profile shows the
+track title, artist, position, and duration. If Discord is not running, RPC is inactive
+and does not affect playback.
 
-RPC is off until you specify the Application ID of your Discord application.
+To use your own Discord application, override the Application ID (digits only,
+10–32 characters). Sources in priority order:
 
-1. Sign in to the [Discord Developer Portal](https://discord.com/developers/applications)
-   and create an application with the **New Application** button.
-2. On the **General Information** tab, copy the **Application ID**.
-3. Save the ID (digits only, 10–32 characters) in one of these ways:
-   - in the `discord_client_id.txt` file next to `Ymaui.exe`;
-   - in the file `%LOCALAPPDATA%\Ymaui\discord_client_id.txt`;
-   - in the `YMAUI_DISCORD_CLIENT_ID` environment variable.
-4. Launch Discord for Windows and Ymaui.
+1. the `YMAUI_DISCORD_CLIENT_ID` environment variable;
+2. the `discord_client_id.txt` file next to `Ymaui.exe`;
+3. the file `%LOCALAPPDATA%\Ymaui\discord_client_id.txt`.
 
-No app verification or Discord approval is needed. The application's name and icon are
-set in the Developer Portal. Ymaui connects only to a locally running Discord over a
-named pipe and sends the track title, artist, position, and duration; the Yandex token
-is not sent. If Discord is not running or no ID is specified, RPC is inactive and does
-not affect playback.
+No app verification or Discord approval is needed. The application's name, description,
+tags, and icon are set in the
+[Discord Developer Portal](https://discord.com/developers/applications). Ymaui connects
+only to a locally running Discord over a named pipe and sends the track title, artist,
+position, and duration; the Yandex token is not sent.
 
 ## Sign-in and session storage
 
@@ -267,7 +253,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2-beta.2 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -284,14 +270,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.3.2-beta.2
+src/Ymaui.rc         exe resources: app icon and version 0.3.2
 Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.3.2-beta.2)
+VERSION              current version (0.3.2)
 ```
 
 Album and track covers, except for the standard "Liked" cover
@@ -325,8 +311,7 @@ Names, metadata, audio, recommendations, and covers belong to their rights holde
 - Uploading a custom playlist cover is not implemented yet.
 - The Windows system overlay shows the track title, artist, status, and position; the
   track cover and seeking from the overlay itself are not supported yet.
-- Discord RPC is an experimental feature. It works only when an Application ID is
-  specified and Discord for Windows is running.
+- Discord RPC shows a status only while Discord for Windows is running.
 - The tray works through the standard `Shell_NotifyIcon`. If Windows does not let the
   icon be created, closing asks whether to close the app. A normal minimize always
   goes to the taskbar. Third-party taskbar replacements must support Windows
@@ -337,8 +322,9 @@ Names, metadata, audio, recommendations, and covers belong to their rights holde
 - For a signed-in account, smart filters of favorites are not requested; the general
   "All" list and search are available.
 - Search in Yandex Music returns the first 20 tracks, with no loading of further pages.
-- The audio cache is stored in `%LOCALAPPDATA%\Ymaui\cache`; if the directory is not
-  writable, the app uses `.ymaui-cache` next to the `exe`.
+- The audio cache is stored in `%LOCALAPPDATA%\Ymaui\cache` and capped at 512 MiB; least
+  recently used MP3 files are removed. If the directory is not writable, the app uses
+  `.ymaui-cache` next to the `exe`.
 - `WinHTTP`/Schannel receives a 403 page from Yandex's protection on `/search`, so the
   request is made by the system `%SystemRoot%\System32\curl.exe` (included in Windows
   10 1803+). The token is passed via stdin, not via the command line. For this request,

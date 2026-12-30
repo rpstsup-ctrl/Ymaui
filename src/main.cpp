@@ -26,6 +26,9 @@ struct Runtime {
 
 Runtime* g_rt = nullptr;
 
+std::wstring toWide(const std::string& s);
+bool resumeRenderer(Runtime& rt, bool showError);
+
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayCallbackMsg = WM_APP + 21;
 constexpr int kTrayWidth = 148;
@@ -132,10 +135,14 @@ void trayHideToTray(HWND hwnd) {
     g_trayHidden = true;
     trayHidePopup();
     ShowWindow(hwnd, SW_HIDE);
+    if (g_rt && g_rt->initOk) g_rt->renderer.suspend();
 }
 
 void trayRestoreWindow(HWND hwnd) {
     if (!hwnd) return;
+    if (g_rt && g_rt->initOk && g_rt->renderer.suspended()) {
+        if (!resumeRenderer(*g_rt, true)) return;
+    }
     trayHidePopup();
     trayRemoveIcon(hwnd);
     g_trayHidden = false;
@@ -370,6 +377,21 @@ std::wstring toWide(const std::string& s) {
     std::wstring w(static_cast<size_t>(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
     return w;
+}
+
+bool resumeRenderer(Runtime& rt, bool showError) {
+    if (!rt.renderer.suspended()) return true;
+    if (rt.renderer.resume()) {
+        rt.app.onRendererResumed();
+        rt.app.resize(rt.renderer.width(), rt.renderer.height());
+        return true;
+    }
+    if (showError) {
+        std::string msg = "Не удалось восстановить Direct3D 11.\n\n" + rt.renderer.error() +
+                          "\n\nПопробуйте открыть Ymaui из трея ещё раз.";
+        MessageBoxW(rt.hwnd, toWide(msg).c_str(), L"Ymaui — ошибка", MB_ICONERROR | MB_OK);
+    }
+    return false;
 }
 
 std::wstring exeDirectory() {
@@ -698,6 +720,7 @@ int runApp(HINSTANCE instance) {
     // One-millisecond waits let the frame limiter sleep instead of spinning.
     timeBeginPeriod(1);
     bool running = true;
+    double nextResumeAt = 0.0;
     while (running) {
         MSG msg{};
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -749,6 +772,13 @@ int runApp(HINSTANCE instance) {
         if (hidden) {
             rt.app.tick(t, dt);
             continue;
+        }
+        if (rt.renderer.suspended()) {
+            if (t >= nextResumeAt && !resumeRenderer(rt, false)) nextResumeAt = t + 0.5;
+            if (rt.renderer.suspended()) {
+                rt.app.tick(t, dt);
+                continue;
+            }
         }
         RECT client{};
         GetClientRect(hwnd, &client);

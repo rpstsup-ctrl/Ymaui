@@ -249,7 +249,24 @@ bool Renderer::init(HWND hwnd, int width, int height, const std::string& assetDi
     height_ = std::max(1, height);
     assetDir_ = assetDir;
     if (!assetDir_.empty() && assetDir_.back() != '/' && assetDir_.back() != '\\') assetDir_.push_back('/');
-    if (!createDeviceAndSwap(hwnd, width_, height_)) return false;
+    for (auto& layer : layers_) {
+        layer.shapes.reserve(256);
+        layer.glyphs.reserve(512);
+        layer.arts.reserve(8);
+    }
+    shapeBatch_.reserve(4096);
+    glyphBatch_.reserve(16384);
+    error_.clear();
+    if (!createResources()) {
+        releaseResources();
+        return false;
+    }
+    suspended_ = false;
+    return true;
+}
+
+bool Renderer::createResources() {
+    if (!createDeviceAndSwap(hwnd_, width_, height_)) return false;
     if (!createTargets()) return false;
     // Proportional UI typeface (Yandex Music's YS Text); the fixed-grid Consolas
     // atlas is kept only for the shader-rendered ASCII art.
@@ -268,20 +285,54 @@ bool Renderer::init(HWND hwnd, int width, int height, const std::string& assetDi
     }
     if (!createPipelines()) return false;
     if (!createBuffers()) return false;
-    for (auto& layer : layers_) {
-        layer.shapes.reserve(256);
-        layer.glyphs.reserve(512);
-        layer.arts.reserve(8);
+    return true;
+}
+
+void Renderer::suspend() {
+    if (suspended_) return;
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[renderer] suspend\n");
+#endif
+    releaseResources();
+    suspended_ = true;
+}
+
+bool Renderer::resume() {
+    if (!suspended_) return true;
+    if (!hwnd_) {
+        error_ = "Renderer was not initialized";
+        return false;
     }
-    shapeBatch_.reserve(4096);
-    glyphBatch_.reserve(16384);
+    // The window may have been resized while it was hidden; a minimized window
+    // reports an empty client rect, so keep the last known size in that case.
+    RECT rc{};
+    if (GetClientRect(hwnd_, &rc) && rc.right > 0 && rc.bottom > 0) {
+        width_ = std::max(1, static_cast<int>(rc.right));
+        height_ = std::max(1, static_cast<int>(rc.bottom));
+    }
+    error_.clear();
+    if (!createResources()) {
+        releaseResources();
+#ifdef YMAUI_CONSOLE
+        std::fprintf(stderr, "[renderer] resume failed: %s\n", error_.c_str());
+#endif
+        return false;
+    }
+    suspended_ = false;
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[renderer] resumed %dx%d\n", width_, height_);
+#endif
     return true;
 }
 
 bool Renderer::resize(int width, int height) {
-    if (!swap_) return false;
     width = std::max(1, width);
     height = std::max(1, height);
+    if (!swap_ || !context_ || !rtv_) {
+        width_ = width;
+        height_ = height;
+        return false;
+    }
     if (width == width_ && height == height_) return rtv_ != nullptr;
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     releaseTargets();
@@ -294,6 +345,15 @@ bool Renderer::resize(int width, int height) {
 }
 
 void Renderer::shutdown() {
+    releaseResources();
+    suspended_ = true;
+}
+
+void Renderer::releaseResources() {
+    if (context_) {
+        context_->ClearState();
+        context_->Flush();
+    }
     atlas_.release();
     artAtlas_.release();
     auto rel = [](auto*& p) {
@@ -331,6 +391,18 @@ void Renderer::shutdown() {
     rel(swap_);
     rel(context_);
     rel(device_);
+    titleMaskW_ = 0;
+    titleMaskH_ = 0;
+    shapeCap_ = 0;
+    glyphCap_ = 0;
+    for (auto& layer : layers_) {
+        layer.shapes.clear();
+        layer.glyphs.clear();
+        layer.arts.clear();
+    }
+    shapeBatch_.clear();
+    glyphBatch_.clear();
+    for (bool& on : layerClipOn_) on = false;
 }
 
 void Renderer::begin(double time) {
