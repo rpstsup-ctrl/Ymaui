@@ -147,9 +147,9 @@ with Microsoft; the certificate is not included in the repository.
   playlist". A like is set with a heart.
 - **Appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
   the account's `userCollectionHue`, sound reactivity (RMS over PCM, attack/release
-      smoothing); pause switches the wave to a gray muted mode. On pause the "My Wave"
-      heading dims and desaturates together with the wave. The wave itself is another 10%
-      less bright. The heading follows the same
+      smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading is
+      now about 28% less bright; on pause it dims and desaturates together with the wave.
+      The wave itself is another 10% less bright. The heading follows the same
       palette: in "Auto" mode it follows the track and collection, and
   with a fixed "Wave color" it follows the selected hue. In the "Appearance" settings
   you can turn the startup ASCII splash ("Appearance animation"), the cover appearance

@@ -379,8 +379,8 @@ float4 main(In i) : SV_TARGET {
         col = lerp(col, float3(1.0, 0.995, 0.92), hl * 0.35) * (1.0 + 0.055 * hl);
         comp(acc, m, col);
     }
-    // Slightly softer than before, and dimmed on pause together with the wave.
-    acc.rgb *= 0.85;
+    // Darker overall, and dimmed further on pause together with the wave.
+    acc.rgb *= 0.7225;
     float activity = saturate(uP1.y);
     float idle = 1.0 - activity;
     float lum = dot(acc.rgb, float3(0.2126, 0.7152, 0.0722));
