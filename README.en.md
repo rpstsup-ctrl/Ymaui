@@ -156,7 +156,8 @@ with Microsoft; the certificate is not included in the repository.
       animation, and wave vibration on or off, and choose the wave color. With the
       animation off, the cover changes with a smooth crossfade. There is also a
       "Brightness" slider (0–100, default 100): it changes the brightness of the whole app
-      interface, not the Windows monitor; the value is saved between launches.
+      interface, not the Windows monitor; the value is saved between launches. Zero gives
+      the minimum visible brightness, roughly the previous 5%.
 - **Smooth animations:** the search dropdown, the track and playlist menus, context
   menus, the "Add" window, and the wave wizard appear and close smoothly (when closing
   they dissolve in place instead of sliding down); pinned rows appear and disappear

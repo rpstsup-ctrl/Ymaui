@@ -21,7 +21,8 @@
   with covers; the selected view is remembered between launches.
 - In Appearance settings, above "Appearance animation", there is now a "Brightness"
   slider from 0 to 100 (default 100). It changes the brightness of the whole app
-  interface, not the Windows monitor; the value is saved between launches.
+  interface, not the Windows monitor; the value is saved between launches. Zero gives
+  the minimum visible brightness, roughly the previous 5%.
 - Version `0.3.3` in the window title, tray tooltip, settings, and exe properties.
 - The rendering engine remains Direct3D 11; the rest of the interface is unchanged.
 

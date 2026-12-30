@@ -3144,7 +3144,8 @@ void App::draw(Renderer& r) {
         if (authOverlay_) drawAuth(r);
         drawToast(r);
         if (introActive_) drawIntro(r);
-        const float minBrightness = 0.03f;
+        // 0% now gives the visibility that the previous scale had at 5%.
+        const float minBrightness = 0.03f + 0.97f * 0.05f;
         const float brightness =
             minBrightness + (1.f - minBrightness) * (static_cast<float>(appBrightness_) / 100.f);
         if (brightness < 0.9999f) {
