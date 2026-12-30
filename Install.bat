@@ -114,16 +114,14 @@ if errorlevel 1 (
 if /i "!NO_SHORTCUT!"=="noshortcut" goto :after_shortcut
 set "LNK=!APPDATA!\Microsoft\Windows\Start Menu\Programs\Ymaui.lnk"
 set "EXE=!INSTALL_DIR!\Ymaui.exe"
-set "VBS=!TMP!\shortcut.vbs"
 if not exist "!APPDATA!\Microsoft\Windows\Start Menu\Programs" mkdir "!APPDATA!\Microsoft\Windows\Start Menu\Programs" >nul 2>nul
->"!VBS!" echo Set sh = CreateObject("WScript.Shell")
->>"!VBS!" echo Set sc = sh.CreateShortcut("!LNK!")
->>"!VBS!" echo sc.TargetPath = "!EXE!"
->>"!VBS!" echo sc.WorkingDirectory = "!INSTALL_DIR!"
->>"!VBS!" echo sc.Description = "Ymaui"
->>"!VBS!" echo sc.IconLocation = "!EXE!,0"
->>"!VBS!" echo sc.Save
-"%SystemRoot%\System32\cscript.exe" //Nologo "!VBS!"
+set "YMAUI_LNK=!LNK!"
+set "YMAUI_EXE=!EXE!"
+set "YMAUI_DIR=!INSTALL_DIR!"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut($env:YMAUI_LNK); $s.TargetPath = $env:YMAUI_EXE; $s.WorkingDirectory = $env:YMAUI_DIR; $s.Description = 'Ymaui'; $s.IconLocation = $env:YMAUI_EXE + ',0'; $s.Save()"
+set "YMAUI_LNK="
+set "YMAUI_EXE="
+set "YMAUI_DIR="
 if errorlevel 1 (
     echo   Could not create the Start menu shortcut.
 ) else (

@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
+#include <sstream>
 #include <string>
 #include <shellapi.h>
 
@@ -96,6 +96,56 @@ std::string wideToUtf8(const std::wstring& w) {
     return s;
 }
 
+bool readTextFileUtf8(const std::string& path, std::string& out) {
+    out.clear();
+    const std::wstring wide = utf8ToWide(path);
+    if (wide.empty()) return false;
+    HANDLE h = CreateFileW(wide.c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || size.QuadPart > 16 * 1024 * 1024) {
+        CloseHandle(h);
+        return false;
+    }
+    out.resize(static_cast<size_t>(size.QuadPart));
+    DWORD read = 0;
+    const BOOL ok = out.empty() ||
+                    (ReadFile(h, out.data(), static_cast<DWORD>(out.size()), &read, nullptr) &&
+                     read == out.size());
+    CloseHandle(h);
+    if (!ok) out.clear();
+    return ok;
+}
+
+std::string readTextFileUtf8(const std::string& path) {
+    std::string out;
+    readTextFileUtf8(path, out);
+    return out;
+}
+
+bool writeTextFileUtf8(const std::string& path, const std::string& data) {
+    const std::wstring wide = utf8ToWide(path);
+    if (wide.empty()) return false;
+    const std::wstring tmp = wide + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool ok = data.empty() ||
+              (WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
+               written == data.size());
+    if (ok) ok = FlushFileBuffers(h) != 0;
+    CloseHandle(h);
+    if (ok) {
+        ok = MoveFileExW(tmp.c_str(), wide.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    }
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
+}
+
 bool ensureDirectoryUtf8(const std::string& path) {
     if (path.empty()) return false;
     std::wstring wide = utf8ToWide(path);
@@ -114,6 +164,16 @@ bool deleteUtf8File(const std::string& path) {
         if (c == L'/') c = L'\\';
     }
     return DeleteFileW(wide.c_str()) != 0;
+}
+
+bool fileExistsUtf8(const std::string& path) {
+    if (path.empty()) return false;
+    std::wstring wide = utf8ToWide(path);
+    for (wchar_t& c : wide) {
+        if (c == L'/') c = L'\\';
+    }
+    const DWORD attr = GetFileAttributesW(wide.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
 std::string pinsStoragePath(const std::string& baseDir, const std::string& fileName) {
@@ -402,14 +462,12 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3.1";
+    appVersion_ = "0.3.2-beta.1";
     {
-        std::ifstream versionFile(baseDir_ + "VERSION");
-        std::string line;
-        if (versionFile && std::getline(versionFile, line)) {
-            line = trimSpaces(line);
-            if (!line.empty()) appVersion_ = line;
-        }
+        const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
+        const size_t lineEnd = version.find_first_of("\r\n");
+        const std::string line = trimSpaces(version.substr(0, lineEnd));
+        if (!line.empty()) appVersion_ = line;
     }
     width_ = renderer.width();
     height_ = renderer.height();
@@ -494,7 +552,7 @@ void App::loadAppSettings() {
     coverAnimationEnabled_ = true;
     waveVibrationEnabled_ = true;
     waveFixedHue_ = -1.f;
-    std::ifstream f(baseDir_ + "Ymaui-settings.ini");
+    std::istringstream f(readTextFileUtf8(baseDir_ + "Ymaui-settings.ini"));
     std::string line;
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
@@ -512,12 +570,12 @@ void App::loadAppSettings() {
 }
 
 void App::saveAppSettings() {
-    std::ofstream f(baseDir_ + "Ymaui-settings.ini", std::ios::trunc);
-    if (!f) return;
+    std::ostringstream f;
     f << "intro_animation=" << (disableIntroAnimation_ ? 0 : 1) << "\n";
     f << "cover_animation=" << (coverAnimationEnabled_ ? 1 : 0) << "\n";
     f << "wave_vibration=" << (waveVibrationEnabled_ ? 1 : 0) << "\n";
     f << "wave_hue=" << waveFixedHue_ << "\n";
+    writeTextFileUtf8(baseDir_ + "Ymaui-settings.ini", f.str());
 }
 
 void App::loadPins() {
@@ -525,7 +583,7 @@ void App::loadPins() {
     pinnedPlaylistKinds_.clear();
     pinnedTracks_.clear();
     likedPinned_ = false;
-    std::ifstream f(pinsPath_);
+    std::istringstream f(readTextFileUtf8(pinsPath_));
     std::string line;
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
@@ -579,23 +637,21 @@ void App::loadPins() {
 
 bool App::savePins() {
     if (pinsPath_.empty()) return false;
-    std::ofstream f(pinsPath_, std::ios::trunc);
-    if (!f) return false;
+    std::ostringstream f;
     if (likedPinned_) f << "L\t1\n";
     for (const int kind : pinnedPlaylistKinds_) f << "P\t" << kind << "\n";
     for (const auto& pin : pinnedTracks_) {
         f << "T\t" << pinEncode(pin.yandexId) << "\t" << pinEncode(pin.title) << "\t"
           << pinEncode(pin.artist) << "\t" << pin.duration << "\t" << pinEncode(pin.coverUrl) << "\n";
     }
-    f.flush();
-    return f.good();
+    return writeTextFileUtf8(pinsPath_, f.str());
 }
 
 void App::loadWavePresets() {
     wavePresetsPath_ = pinsStoragePath(baseDir_, "waves.dat");
     wavePresets_.clear();
     nextWavePresetId_ = 1;
-    std::ifstream f(wavePresetsPath_);
+    std::istringstream f(readTextFileUtf8(wavePresetsPath_));
     std::string line;
     const auto& groups = waveGroups();
     auto parseOption = [&](const std::string& text, int group) {
@@ -651,15 +707,13 @@ void App::loadWavePresets() {
 
 bool App::saveWavePresets() {
     if (wavePresetsPath_.empty()) return false;
-    std::ofstream f(wavePresetsPath_, std::ios::trunc);
-    if (!f) return false;
+    std::ostringstream f;
     for (const auto& preset : wavePresets_) {
         f << "W\t" << preset.id << "\t" << preset.prefs.act << "\t" << preset.prefs.chr << "\t"
           << preset.prefs.mood << "\t" << preset.prefs.lang << "\t" << preset.color << "\t"
           << (preset.pinned ? 1 : 0) << "\t" << pinEncode(preset.title) << "\n";
     }
-    f.flush();
-    return f.good();
+    return writeTextFileUtf8(wavePresetsPath_, f.str());
 }
 
 std::vector<std::string> App::defaultPinnedKeys() const {
@@ -680,10 +734,11 @@ void App::loadPinnedOrder() {
     pinOrderPath_ = pinsStoragePath(baseDir_, "pin_order.dat");
     pinnedOrder_.clear();
     pinnedOrderCustom_ = false;
-    std::ifstream f(pinOrderPath_);
-    if (!f) return;
+    std::string contents;
+    if (!readTextFileUtf8(pinOrderPath_, contents)) return;
     pinnedOrderCustom_ = true;
     std::unordered_set<std::string> seen;
+    std::istringstream f(contents);
     std::string line;
     while (std::getline(f, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
@@ -716,11 +771,9 @@ void App::loadPinnedOrder() {
 
 bool App::savePinnedOrder() {
     if (pinOrderPath_.empty()) return false;
-    std::ofstream f(pinOrderPath_, std::ios::trunc);
-    if (!f) return false;
+    std::ostringstream f;
     for (const auto& key : pinnedOrder_) f << key << "\n";
-    f.flush();
-    return f.good();
+    return writeTextFileUtf8(pinOrderPath_, f.str());
 }
 
 void App::syncPinnedOrder() {
@@ -1172,7 +1225,7 @@ $backup = Join-Path $updates ('backup-' + [guid]::NewGuid().ToString('N') + '.ex
 $started = $false
 try {
     Write-UpdateLog "waiting for process $oldPid"
-    $deadline = (Get-Date).AddSeconds(40)
+    $deadline = (Get-Date).AddSeconds(120)
     while (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) {
         if ((Get-Date) -gt $deadline) { throw 'the running app did not exit in time' }
         Start-Sleep -Milliseconds 150
@@ -1184,6 +1237,10 @@ try {
     $newExe = Join-Path $stage 'Ymaui.exe'
     if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) {
         throw 'Ymaui.exe is missing from the update archive'
+    }
+    $probe = Start-Process -FilePath $newExe -ArgumentList '--selftest' -PassThru -Wait -WindowStyle Hidden
+    if ($probe.ExitCode -ne 0) {
+        throw 'the new version failed its self-test'
     }
     if (Test-Path -LiteralPath $exe -PathType Leaf) {
         Copy-Item -LiteralPath $exe -Destination $backup -Force
@@ -1255,19 +1312,9 @@ try {
 
     std::string scriptBytes = "\xEF\xBB\xBF";
     scriptBytes += script;
-    {
-        std::ofstream file(scriptPath, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            updateError_ = "Не удалось записать установщик обновления";
-            return false;
-        }
-        file.write(scriptBytes.data(), static_cast<std::streamsize>(scriptBytes.size()));
-        file.close();
-        if (!file) {
-            DeleteFileW(utf8ToWide(scriptPath).c_str());
-            updateError_ = "Не удалось записать установщик обновления";
-            return false;
-        }
+    if (!writeTextFileUtf8(scriptPath, scriptBytes)) {
+        updateError_ = "Не удалось записать установщик обновления";
+        return false;
     }
 
     wchar_t systemRoot[512]{};
@@ -1426,6 +1473,7 @@ void App::scheduleTrackCoverRetry(int index) {
 
 void App::ensureCover(int index) {
     if (!renderer_ || index < 0 || index >= trackCount()) return;
+    drainEvictedCovers();
     if (index < static_cast<int>(coverTried_.size()) && coverTried_[index]) return;
     if (renderer_->hasCoverImage(index)) return;
     const int staticN = static_cast<int>(allTracks().size());
@@ -1436,6 +1484,10 @@ void App::ensureCover(int index) {
             return;
         }
         if (!staticCoverUrls_[index].empty()) {
+            if (staticCoverPaths_[index].empty()) {
+                const std::string cached = liveTrackCoverPath(baseDir_, track(index).yandexId);
+                if (fileExistsUtf8(cached)) staticCoverPaths_[index] = cached;
+            }
             if (index < static_cast<int>(coverRetryAt_.size()) && coverRetryAt_[index] > now_) return;
             if (!staticCoverPaths_[index].empty()) {
                 if (renderer_->loadCoverImage(index, staticCoverPaths_[index])) {
@@ -1466,6 +1518,10 @@ void App::ensureCover(int index) {
     }
     const size_t d = static_cast<size_t>(index - staticN);
     if (d >= dynamicCoverPaths_.size()) return;
+    if (dynamicCoverPaths_[d].empty()) {
+        const std::string cached = liveTrackCoverPath(baseDir_, track(index).yandexId);
+        if (fileExistsUtf8(cached)) dynamicCoverPaths_[d] = cached;
+    }
     if (index < static_cast<int>(coverRetryAt_.size()) && coverRetryAt_[index] > now_) return;
     if (!dynamicCoverPaths_[d].empty()) {
         if (renderer_->loadCoverImage(index, dynamicCoverPaths_[d])) {
@@ -1498,8 +1554,17 @@ void App::ensureCover(int index) {
     }
 }
 
+void App::drainEvictedCovers() {
+    if (!renderer_) return;
+    int slot = -1;
+    while (renderer_->popEvictedCoverSlot(slot)) {
+        if (slot >= 0 && slot < static_cast<int>(coverTried_.size())) coverTried_[slot] = 0;
+    }
+}
+
 void App::prefetchCovers() {
     if (!renderer_) return;
+    drainEvictedCovers();
     auto ready = [&](int id) {
         return id >= 0 && id < trackCount() && id < static_cast<int>(coverTried_.size()) &&
                coverTried_[id];
@@ -1544,7 +1609,7 @@ void App::prefetchCovers() {
             return;
         }
     }
-    for (int i = first - 1; i >= 0 && i >= first - 6; --i) {
+    for (int i = first - 1; i >= 0 && i >= first - 6 && i < static_cast<int>(ids.size()); --i) {
         if (!ready(ids[i])) {
             ensureCover(ids[i]);
             return;
@@ -1555,10 +1620,12 @@ void App::prefetchCovers() {
 void App::likeWorkerMain() {
     for (;;) {
         LikeJob job;
+        std::string token;
         {
             std::unique_lock<std::mutex> lock(likeMutex_);
             likeCv_.wait(lock, [&] { return likeQuit_ || !likeJobs_.empty(); });
             if (likeQuit_) return;
+            token = likeToken_;
             job = likeJobs_.front();
             likeJobs_.pop_front();
         }
@@ -1576,11 +1643,11 @@ void App::likeWorkerMain() {
         if (job.waveOp != 0) {
             YandexWaveResult wr;
             if (job.waveOp == 1) {
-                out.ok = yandexWaveNewSession(likeToken_, job.waveSeeds, wr, out.error);
+                out.ok = yandexWaveNewSession(token, job.waveSeeds, wr, out.error);
             } else if (job.waveOp == 2) {
-                out.ok = yandexWaveNextTracks(likeToken_, job.waveSessionId, wr, out.error);
+                out.ok = yandexWaveNextTracks(token, job.waveSessionId, wr, out.error);
             } else if (job.waveOp == 3) {
-                out.ok = yandexWaveSendFeedback(likeToken_, job.waveSessionId, job.waveFeedback,
+                out.ok = yandexWaveSendFeedback(token, job.waveSessionId, job.waveFeedback,
                                                 out.error);
             } else if (job.waveOp == 4) {
                 out.ok = yandexValidateToken(job.authToken, out.accountUid, out.accountName,
@@ -1588,44 +1655,44 @@ void App::likeWorkerMain() {
             } else if (job.waveOp == 5) {
                 out.ok = yandexDownloadCover(job.coverUrl, job.coverPath, out.error);
             } else if (job.waveOp == 6) {
-                out.ok = yandexFetchAccountLibrary(likeToken_, out.library, out.error);
+                out.ok = yandexFetchAccountLibrary(token, out.library, out.error);
             } else if (job.waveOp == 7) {
-                out.ok = yandexFetchPlaylistTracks(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexFetchPlaylistTracks(token, job.playlistUid, job.playlistKind,
                                                    out.playlistTracks, &out.revision, out.error);
             } else if (job.waveOp == 8) {
                 int kind = 0;
                 long long revision = 0;
-                out.ok = yandexCreatePlaylist(likeToken_, job.playlistUid, job.playlistTitle, kind,
+                out.ok = yandexCreatePlaylist(token, job.playlistUid, job.playlistTitle, kind,
                                               revision, out.error);
                 out.createdKind = kind;
                 out.revision = revision;
                 if (out.ok && !job.trackId.empty()) {
                     long long newRevision = revision;
-                    out.ok = yandexAddTrackToPlaylist(likeToken_, job.playlistUid, kind, revision,
+                    out.ok = yandexAddTrackToPlaylist(token, job.playlistUid, kind, revision,
                                                       job.trackId, newRevision, out.error);
                     out.revision = newRevision;
                 }
             } else if (job.waveOp == 9) {
                 long long newRevision = job.revision;
-                out.ok = yandexAddTrackToPlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexAddTrackToPlaylist(token, job.playlistUid, job.playlistKind,
                                                   job.revision, job.trackId, newRevision, out.error);
                 out.revision = newRevision;
             } else if (job.waveOp == 10) {
-                out.ok = yandexSetTrackDislike(likeToken_, job.trackId, job.target, out.error);
+                out.ok = yandexSetTrackDislike(token, job.trackId, job.target, out.error);
             } else if (job.waveOp == 11) {
-                out.ok = yandexSearchTracks(likeToken_, job.query, out.searchTracks, out.error);
+                out.ok = yandexSearchTracks(token, job.query, out.searchTracks, out.error);
             } else if (job.waveOp == 12) {
-                out.ok = yandexRemoveTrackFromPlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexRemoveTrackFromPlaylist(token, job.playlistUid, job.playlistKind,
                                                        job.trackId, out.revision, out.error);
             } else if (job.waveOp == 13) {
-                out.ok = yandexRenamePlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexRenamePlaylist(token, job.playlistUid, job.playlistKind,
                                               job.playlistTitle, out.error);
             } else if (job.waveOp == 14) {
-                out.ok = yandexDeletePlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexDeletePlaylist(token, job.playlistUid, job.playlistKind,
                                               out.error);
             } else if (job.waveOp == 15) {
                 long long newRevision = job.revision;
-                out.ok = yandexMoveTrackInPlaylist(likeToken_, job.playlistUid, job.playlistKind,
+                out.ok = yandexMoveTrackInPlaylist(token, job.playlistUid, job.playlistKind,
                                                    job.revision, job.fromIndex, job.toIndex,
                                                    job.trackId, newRevision, out.error);
                 out.revision = newRevision;
@@ -1655,9 +1722,9 @@ void App::likeWorkerMain() {
                 out.waveTracks = std::move(wr.tracks);
             }
         } else if (job.refresh) {
-            out.ok = yandexFetchLikedTrackIds(likeToken_, out.likedIds, out.error);
+            out.ok = yandexFetchLikedTrackIds(token, out.likedIds, out.error);
         } else {
-            out.ok = yandexSetTrackLike(likeToken_, job.trackId, job.target, out.error);
+            out.ok = yandexSetTrackLike(token, job.trackId, job.target, out.error);
         }
         {
             std::lock_guard<std::mutex> lock(likeMutex_);
@@ -1822,6 +1889,7 @@ void App::requestWaveSession(bool userRequest, bool keepPlaying) {
 void App::requestWaveNext(bool urgent) {
     if (queueContext_ != 0 || !waveSessionActive_ || waveSessionId_.empty()) return;
     if (waveFetching_ || waveCreating_ || likeToken_.empty() || !likeWorker_.joinable()) return;
+    if (now_ < waveNextAt_) return;
     if (!urgent && now_ - waveNextAt_ < 1.8) return;
     waveFetching_ = true;
     waveNextAt_ = now_;
@@ -2056,6 +2124,11 @@ void App::ensurePlaylistCover(int index) {
     }
     if (playlistCoverLoaded_[index]) return;
     if (playlistCoverTried_[index]) return;
+    if (playlistCoverPaths_[index].empty()) {
+        const std::string cached =
+            livePlaylistCoverPath(baseDir_, accountUid_, accountPlaylists_[index].kind);
+        if (fileExistsUtf8(cached)) playlistCoverPaths_[index] = cached;
+    }
     if (index < static_cast<int>(playlistCoverRetryAt_.size()) &&
         playlistCoverRetryAt_[index] > now_) {
         return;
@@ -2197,7 +2270,6 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
             break;
         }
     }
-    std::fill(playlistCoverLoaded_.begin(), playlistCoverLoaded_.end(), 0);
     {
         const size_t before = pinnedPlaylistKinds_.size();
         pinnedPlaylistKinds_.erase(
@@ -2307,7 +2379,8 @@ void App::applyPlaylistTracks(const LikeOutcome& outcome) {
     if (outcome.gen != playlistLoadGen_) return;
     playlistLoading_ = false;
     playlistLoadingIndex_ = -1;
-    const int index = outcome.index;
+    const int index =
+        outcome.playlistKind > 0 ? accountPlaylistIndexForKind(outcome.playlistKind) : outcome.index;
     if (!outcome.ok || index < 0 || index >= static_cast<int>(accountPlaylists_.size())) {
         if (pendingPinnedPlaylistPlay_ && index >= 0 &&
             index < static_cast<int>(accountPlaylists_.size()) &&
@@ -2827,6 +2900,7 @@ void App::completeLogin(const LikeOutcome& outcome) {
     authBusy_ = false;
     if (!outcome.ok) {
         authError_ = outcome.error.empty() ? "Токен не подошёл" : outcome.error;
+        SecureZeroMemory(authPendingToken_.data(), authPendingToken_.size());
         authPendingToken_.clear();
         return;
     }
@@ -2836,7 +2910,13 @@ void App::completeLogin(const LikeOutcome& outcome) {
         return;
     }
     audio_.setToken(authPendingToken_);
-    likeToken_ = authPendingToken_;
+    {
+        std::lock_guard<std::mutex> lock(likeMutex_);
+        likeToken_ = authPendingToken_;
+        LikeJob job;
+        job.refresh = true;
+        likeJobs_.push_back(job);
+    }
     SecureZeroMemory(authPendingToken_.data(), authPendingToken_.size());
     authPendingToken_.clear();
     authError_.clear();
@@ -2849,12 +2929,6 @@ void App::completeLogin(const LikeOutcome& outcome) {
 #ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[auth] login ok account=%s\n", accountName_.c_str());
 #endif
-    {
-        std::lock_guard<std::mutex> lock(likeMutex_);
-        LikeJob job;
-        job.refresh = true;
-        likeJobs_.push_back(job);
-    }
     likeCv_.notify_one();
     requestWaveSession(true, playing_);
     requestAccountLibrary();
@@ -4119,11 +4193,7 @@ void App::downloadLiked() {
         return;
     }
     const std::string path = baseDir_ + "mne-nravitsya.txt";
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) {
-        toast("Не удалось сохранить список");
-        return;
-    }
+    std::ostringstream f;
     f << "\xEF\xBB\xBF";
     f << "МНЕ НРАВИТСЯ\n";
     f << "========================\n\n";
@@ -4135,6 +4205,10 @@ void App::downloadLiked() {
         ++n;
     }
     f << "\nИсточник метаданных и аудио: Яндекс Музыка (api.music.yandex.net)\n";
+    if (!writeTextFileUtf8(path, f.str())) {
+        toast("Не удалось сохранить список");
+        return;
+    }
     toast("Список сохранён");
 }
 
@@ -5336,6 +5410,33 @@ void App::selfTest(std::string& out) {
               compareVersions("v0.3.1-beta.2", "0.3.1-beta.1") > 0 &&
               compareVersions("v0.3.1", "0.3.1") == 0,
           "version ordering with pre-release suffix");
+    wchar_t tempPath[512]{};
+    const DWORD tempLen =
+        GetTempPathW(static_cast<DWORD>(std::size(tempPath)), tempPath);
+    bool fileOk = tempLen > 0;
+    std::wstring testDir;
+    if (fileOk) {
+        testDir.assign(tempPath, tempLen);
+        if (!testDir.empty() && testDir.back() != L'\\' && testDir.back() != L'/') {
+            testDir.push_back(L'\\');
+        }
+        testDir += L"ymaui-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-тест";
+        if (!CreateDirectoryW(testDir.c_str(), nullptr) &&
+            GetLastError() != ERROR_ALREADY_EXISTS) {
+            fileOk = false;
+        }
+    }
+    if (fileOk) {
+        const std::string path = wideToUtf8(testDir) + "/настройка.txt";
+        const std::string payload = "wave_hue=0.5\n";
+        std::string readBack;
+        const bool wrote = writeTextFileUtf8(path, payload);
+        const bool read = readTextFileUtf8(path, readBack);
+        fileOk = wrote && read && readBack == payload;
+        DeleteFileW(utf8ToWide(path).c_str());
+        RemoveDirectoryW(testDir.c_str());
+    }
+    check(fileOk, "UTF-8 file roundtrip in a Cyrillic directory");
     out = lines;
     if (failures == 0) out += "selftest: PASS\n";
     else out += "selftest: " + std::to_string(failures) + " failure(s)\n";

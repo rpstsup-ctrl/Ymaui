@@ -2,6 +2,61 @@
 
 # Changelog
 
+## 0.3.2-beta.1 — non-ASCII paths, cover cache, fixes, and smaller size
+
+A test build. The stable 0.3.1 release remains available separately; install this version
+manually from the archive.
+
+### Fixed
+
+- Non-ASCII paths: settings, pins, wave presets, the pinned order, the "Liked" list, the
+  update script, the audio cache, and cover loading now work with Cyrillic or other
+  non-ASCII Windows user names. Previously tracks would not play and some data was not
+  saved in such a profile.
+- ID collision: with a large track list, clicking the like heart could play a different
+  track. The ID ranges for play, like, and the track menu are now separate.
+- Liked-list parsing is more robust: nested JSON arrays and duplicates are handled, and
+  tracks with `available: false` are excluded from My Wave.
+- Playlist covers no longer disappear after the account library is refreshed.
+- The decoded PCM of the old track is released immediately on a new load or an error
+  instead of staying until the end of the session.
+- Token changes: background jobs and the audio worker now get a consistent token copy,
+  with no data race on the strings.
+- Settings, pins, waves, order, session data, covers, the liked list, and the update
+  script are written through a temporary file and an atomic replace. A failed write no
+  longer truncates the previous data.
+- Authenticated requests no longer follow redirects, and other requests cannot downgrade
+  HTTPS to HTTP. Track IDs are validated, and cache file names are sanitized.
+- Update: the window closes before background threads are stopped; the script waits up to
+  120 seconds for the old process and runs `--selftest` on the new exe before replacing
+  files.
+- The installer creates the Start menu shortcut through PowerShell, so it no longer
+  breaks with Cyrillic profile paths.
+- `ResizeBuffers`: on failure the new size is not committed, and the attempt is retried.
+- `--selftest` now also checks a file write and read in a Cyrillic directory.
+
+### Changed
+
+- Track covers: an LRU cache of 64 textures instead of unbounded accumulation. An evicted
+  cover is reloaded when you return to the track; downloaded covers in
+  `.ymaui-cache/live` are reused after a restart.
+- Less memory: minimum vertex buffers were reduced from 2×1 MiB to 2×256 KiB; the audio
+  worker starts on first playback rather than at startup. In the control test the private
+  working set dropped by about 2 MB idle and 1.7 MB with playback.
+- Size: the exe is built with `-Os`, `-ffunction-sections`, `-fdata-sections`,
+  `-fno-rtti`, and `--gc-sections`, and became about 37% smaller (2.29 → 1.45 MB). The
+  README icon was reduced and screenshots were converted to WebP; the release archive is
+  more than three times smaller. Screenshot links in the README now point to WebP.
+- Version `0.3.2-beta.1` in the window title, tray tooltip, settings, and exe properties.
+- The rendering engine remains Direct3D 11, and the app interface is unchanged.
+
+### Limitations
+
+- Auto-update does not offer this test build; install it manually from the archive.
+- The MP3/preview cache in `%LOCALAPPDATA%\Ymaui\cache` is still unbounded.
+- The full PCM of the current track is still written to disk temporarily; streaming
+  decoding and releasing D3D resources when hiding to the tray were not implemented.
+
 ## 0.3.1 — 32 MB RAM, smooth background wave, and regular minimizing
 
 ### Fixed

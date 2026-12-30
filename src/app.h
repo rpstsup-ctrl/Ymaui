@@ -280,6 +280,7 @@ private:
     void drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale);
     bool drawIcon(Renderer& r, int layer, int slot, Rect rect, Col tint, float alpha = 1.f);
     void ensureCover(int index);
+    void drainEvictedCovers();
     void scheduleTrackCoverRetry(int index);
     void schedulePlaylistCoverRetry(int index);
     bool hasWaveSource() const;

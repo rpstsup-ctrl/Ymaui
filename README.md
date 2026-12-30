@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Версия 0.3.1.** Неофициальный открытый музыкальный клиент для Windows, вдохновлённый
+**Версия 0.3.2-beta.1.** Неофициальный открытый музыкальный клиент для Windows, вдохновлённый
 Яндекс Музыкой: C++20, Direct3D 11, XAudio2 и Media Foundation. Один нативный процесс,
 без Electron и браузерной оболочки. Проект не связан с Яндексом и не является
 официальным клиентом.
@@ -20,7 +20,7 @@
 
 ## Потребление ресурсов
 
-| | Ymaui 0.3.1 | Яндекс Музыка |
+| | Ymaui 0.3.2-beta.1 | Яндекс Музыка |
 |---|---:|---:|
 | Память | ~32 МБ | ~704 МБ |
 | CPU | ~0,6% | ~2,8% |
@@ -69,26 +69,26 @@ Microsoft; сертификат в репозиторий не входит.
 ## Скриншоты
 
 <p align="center">
-  <img src="docs/screenshots/my-wave-03.png" width="80%" alt="Моя волна">
+  <img src="docs/screenshots/my-wave-03.webp" width="80%" alt="Моя волна">
 </p>
 <p align="center">
-  <img src="docs/screenshots/collection-03.png" width="80%" alt="Коллекция">
+  <img src="docs/screenshots/collection-03.webp" width="80%" alt="Коллекция">
 </p>
 <p align="center">
-  <img src="docs/screenshots/my-wave-source-03.png" width="80%" alt="Моя волна: источник «Мне нравится»">
+  <img src="docs/screenshots/my-wave-source-03.webp" width="80%" alt="Моя волна: источник «Мне нравится»">
 </p>
 
 <details>
 <summary>Дополнительные скриншоты</summary>
 
 <p align="center">
-  <img src="docs/screenshots/wave-settings-03.png" width="70%" alt="Настройки волны">
+  <img src="docs/screenshots/wave-settings-03.webp" width="70%" alt="Настройки волны">
 </p>
 <p align="center">
-  <img src="docs/screenshots/settings-03.png" width="34%" alt="Настройки">
+  <img src="docs/screenshots/settings-03.webp" width="34%" alt="Настройки">
 </p>
 <p align="center">
-  <img src="docs/screenshots/track-menu-03.png" width="70%" alt="Меню трека">
+  <img src="docs/screenshots/track-menu-03.webp" width="70%" alt="Меню трека">
 </p>
 
 </details>
@@ -255,7 +255,7 @@ pip install ziglang==0.17.1
 `SECURITY.en.md`, `VERSION`, `Install.bat` и `docs/screenshots` для README.
 Сборка копирует `assets` в `dist\assets` каждый раз заново, поэтому старые файлы не
 накапливаются.
-Ресурсы `src/Ymaui.rc` встраивают в exe иконку приложения и версию 0.3.1
+Ресурсы `src/Ymaui.rc` встраивают в exe иконку приложения и версию 0.3.2-beta.1
 в свойства файла.
 
 Релизный архив прикладывается к GitHub Release. Для подписи кода нужен доверенный
@@ -272,14 +272,14 @@ src/discord_rpc.*    локальный Discord RPC
 assets/fonts/        шрифты интерфейса (сторонние, см. THIRD_PARTY_NOTICES.md)
 assets/icons/        иконки, app.png/app.ico и надпись Ymaui
 assets/covers/       только стандартная обложка «Мне нравится» (liked.jpg)
-src/Ymaui.rc         ресурсы exe: иконка приложения и версия 0.3.1
+src/Ymaui.rc         ресурсы exe: иконка приложения и версия 0.3.2-beta.1
 Install.bat          установщик: последний релиз, SHA-256, ярлык в меню «Пуск»
 build.ps1            сборка, упаковка и версия
 README.md            этот файл
 *.en.md              английские версии документации
 CHANGELOG.md         история версий
 docs/screenshots/    скриншоты для README
-VERSION              текущая версия (0.3.1)
+VERSION              текущая версия (0.3.2-beta.1)
 ```
 
 Обложки альбомов и треков, кроме стандартной обложки «Мне нравится»

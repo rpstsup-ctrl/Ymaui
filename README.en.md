@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.3.1.** An unofficial open-source music client for Windows, inspired by
+**Version 0.3.2-beta.1.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -20,7 +20,7 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
-| | Ymaui 0.3.1 | Yandex Music |
+| | Ymaui 0.3.2-beta.1 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
@@ -71,26 +71,26 @@ with Microsoft; the certificate is not included in the repository.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/my-wave-03.png" width="80%" alt="My Wave">
+  <img src="docs/screenshots/my-wave-03.webp" width="80%" alt="My Wave">
 </p>
 <p align="center">
-  <img src="docs/screenshots/collection-03.png" width="80%" alt="Collection">
+  <img src="docs/screenshots/collection-03.webp" width="80%" alt="Collection">
 </p>
 <p align="center">
-  <img src="docs/screenshots/my-wave-source-03.png" width="80%" alt="My Wave: source “Liked”">
+  <img src="docs/screenshots/my-wave-source-03.webp" width="80%" alt="My Wave: source “Liked”">
 </p>
 
 <details>
 <summary>More screenshots</summary>
 
 <p align="center">
-  <img src="docs/screenshots/wave-settings-03.png" width="70%" alt="Wave settings">
+  <img src="docs/screenshots/wave-settings-03.webp" width="70%" alt="Wave settings">
 </p>
 <p align="center">
-  <img src="docs/screenshots/settings-03.png" width="34%" alt="Settings">
+  <img src="docs/screenshots/settings-03.webp" width="34%" alt="Settings">
 </p>
 <p align="center">
-  <img src="docs/screenshots/track-menu-03.png" width="70%" alt="Track menu">
+  <img src="docs/screenshots/track-menu-03.webp" width="70%" alt="Track menu">
 </p>
 
 </details>
@@ -262,7 +262,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.1 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2-beta.1 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -279,14 +279,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.3.1
+src/Ymaui.rc         exe resources: app icon and version 0.3.2-beta.1
 Install.bat          installer: latest release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.3.1)
+VERSION              current version (0.3.2-beta.1)
 ```
 
 Album and track covers, except for the standard "Liked" cover

@@ -282,14 +282,15 @@ bool Renderer::resize(int width, int height) {
     if (!swap_) return false;
     width = std::max(1, width);
     height = std::max(1, height);
-    if (width == width_ && height == height_) return true;
-    width_ = width;
-    height_ = height;
+    if (width == width_ && height == height_) return rtv_ != nullptr;
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     releaseTargets();
-    HRESULT hr = swap_->ResizeBuffers(0, width_, height_, DXGI_FORMAT_UNKNOWN, 0);
+    HRESULT hr = swap_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
     if (FAILED(hr)) return false;
-    return createTargets();
+    if (!createTargets()) return false;
+    width_ = width;
+    height_ = height;
+    return true;
 }
 
 void Renderer::shutdown() {
@@ -324,6 +325,8 @@ void Renderer::shutdown() {
     rel(psShape_);
     rel(vsShape_);
     for (auto*& s : coverSrv_) rel(s);
+    coverLru_.clear();
+    evictedCoverSlots_.clear();
     rel(rtv_);
     rel(swap_);
     rel(context_);
@@ -591,6 +594,20 @@ bool Renderer::hasCoverImage(int slot) const {
     return slot >= 0 && slot < kCoverSlots && coverSrv_[slot] != nullptr;
 }
 
+bool Renderer::popEvictedCoverSlot(int& slot) {
+    if (evictedCoverSlots_.empty()) return false;
+    slot = evictedCoverSlots_.back();
+    evictedCoverSlots_.pop_back();
+    return true;
+}
+
+void Renderer::touchCoverSlot(int slot) {
+    if (slot < 0 || slot >= kTrackCoverSlots || !coverSrv_[slot]) return;
+    const auto it = std::find(coverLru_.begin(), coverLru_.end(), slot);
+    if (it != coverLru_.end()) coverLru_.erase(it);
+    coverLru_.push_back(slot);
+}
+
 bool Renderer::loadCoverImage(int slot, const std::string& path, int maxDim) {
     if (slot < 0 || slot >= kCoverSlots || !device_ || !context_) return false;
     int w = 0, h = 0, comp = 0;
@@ -680,11 +697,24 @@ bool Renderer::loadCoverImage(int slot, const std::string& path, int maxDim) {
     if (FAILED(hr) || !srv) return false;
     if (coverSrv_[slot]) coverSrv_[slot]->Release();
     coverSrv_[slot] = srv;
+    if (slot < kTrackCoverSlots) {
+        touchCoverSlot(slot);
+        while (static_cast<int>(coverLru_.size()) > kCoverCacheLimit) {
+            const int victim = coverLru_.front();
+            coverLru_.erase(coverLru_.begin());
+            if (coverSrv_[victim]) {
+                coverSrv_[victim]->Release();
+                coverSrv_[victim] = nullptr;
+                evictedCoverSlots_.push_back(victim);
+            }
+        }
+    }
     return true;
 }
 
 void Renderer::addImage(int layer, Rect rect, int slot, float radius, float reveal, float alpha) {
     if (layer < 0 || layer >= kLayers || !hasCoverImage(slot)) return;
+    touchCoverSlot(slot);
     alpha *= globalAlpha_;
     ArtDraw a;
     a.shader = 3;
@@ -787,7 +817,7 @@ void Renderer::drawArt(const ArtDraw& a) {
 
 bool Renderer::ensureDynamic(ID3D11Buffer** buffer, size_t& capacityBytes, size_t neededBytes) {
     if (*buffer && capacityBytes >= neededBytes) return true;
-    size_t newCap = std::max(neededBytes + neededBytes / 2, static_cast<size_t>(1 << 20));
+    size_t newCap = std::max(neededBytes + neededBytes / 2, static_cast<size_t>(1 << 18));
     newCap = (newCap + 255) & ~static_cast<size_t>(255);
     if (*buffer) (*buffer)->Release();
     *buffer = nullptr;

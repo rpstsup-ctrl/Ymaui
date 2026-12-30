@@ -21,7 +21,7 @@ enum RegionId : int {
     RID_PREF_BASE = 100,
     RID_FILTER_BASE = 200,
     RID_PLAY_TRACK_BASE = 1000,
-    RID_LIKE_TRACK_BASE = 2000,
+    RID_LIKE_TRACK_BASE = 10000,
     RID_LISTEN = 500,
     RID_LIKED_SHUFFLE = 501,
     RID_LIKED_MORE = 502,
@@ -72,7 +72,7 @@ enum RegionId : int {
     RID_PLAYLIST_MENU_NAME = 995,
     RID_PLAYLIST_MENU_SUBMIT = 996,
     RID_PLAYLIST_MENU_CONFIRM = 997,
-    RID_TRACK_MORE_BASE = 10000,
+    RID_TRACK_MORE_BASE = 20000,
     RID_AUTH_PASTE = 800,
     RID_AUTH_IMPORT,
     RID_AUTH_CANCEL,
@@ -116,3 +116,7 @@ enum RegionId : int {
     RID_SETTINGS_CHECK_UPDATES = 200001,
     RID_TRACK_DRAG_BASE = 210000,
 };
+
+// The dynamic catalog is capped at 3000 tracks on top of the built-in catalog.
+static_assert(RID_LIKE_TRACK_BASE > RID_PLAY_TRACK_BASE + 4000);
+static_assert(RID_TRACK_MORE_BASE > RID_LIKE_TRACK_BASE + 4000);

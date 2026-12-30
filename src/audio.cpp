@@ -19,12 +19,12 @@
 #include <cstring>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -44,6 +44,29 @@ std::string narrow(const std::wstring& s) {
     WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
     return out;
 }
+
+bool validTrackId(const std::string& id) {
+    if (id.empty() || id.size() > 128) return false;
+    for (const unsigned char c : id) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                        (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == ':';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+std::wstring cacheSafeId(const std::string& id) {
+    std::wstring out;
+    for (const unsigned char c : id) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+                        (c >= 'a' && c <= 'z') || c == '-' || c == '_';
+        out.push_back(ok ? static_cast<wchar_t>(c) : L'_');
+        if (out.size() >= 120) break;
+    }
+    return out.empty() ? std::wstring(L"track") : out;
+}
+
+bool writeBinaryFileW(const std::wstring& path, const std::string& data);
 
 std::string extractJsonString(const std::string& body, const std::string& key) {
     const std::string pat = "\"" + key + "\"";
@@ -204,8 +227,14 @@ bool httpGet(const std::string& urlUtf8, const std::string& token, std::string& 
         return false;
     }
     WinHttpSetTimeouts(session, 7000, 7000, 15000, 15000);
-    DWORD redirect = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-    WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect));
+    // Authenticated requests must never follow a redirect with the bearer token attached.
+    // Value 0 means WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW (not exposed by the headers used here).
+    DWORD redirect = token.empty() ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP : 0;
+    if (!WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY, &redirect, sizeof(redirect))) {
+        err = "WinHTTP: не удалось настроить редиректы";
+        WinHttpCloseHandle(session);
+        return false;
+    }
     HINTERNET connect = WinHttpConnect(session, host, uc.nPort, 0);
     HINTERNET req = connect ? WinHttpOpenRequest(connect, method, path, nullptr, WINHTTP_NO_REFERER,
                                                  WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -272,6 +301,10 @@ bool fileExists(const std::wstring& path) {
 
 bool downloadPreview(const std::string& id, const std::string& token, const std::wstring& cacheDir,
                      const std::wstring& file, std::string& err) {
+    if (!validTrackId(id)) {
+        err = "Некорректный идентификатор трека";
+        return false;
+    }
     if (fileExists(file)) {
         WIN32_FILE_ATTRIBUTE_DATA fad{};
         if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &fad) &&
@@ -312,18 +345,9 @@ bool downloadPreview(const std::string& id, const std::string& token, const std:
         return false;
     }
     const std::wstring tmp = file + L".part";
-    {
-        const std::string tmpUtf8 = narrow(tmp);
-        std::ofstream f(tmpUtf8.c_str(), std::ios::binary | std::ios::trunc);
-        if (!f) {
-            err = "Не удалось записать кэш аудио";
-            return false;
-        }
-        f.write(audio.data(), static_cast<std::streamsize>(audio.size()));
-        if (!f) {
-            err = "Не удалось сохранить аудио";
-            return false;
-        }
+    if (!writeBinaryFileW(tmp, audio)) {
+        err = "Не удалось записать кэш аудио";
+        return false;
     }
     if (!MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         DeleteFileW(tmp.c_str());
@@ -572,6 +596,7 @@ struct AudioEngine::Impl {
     VoiceSlot current;
     VoiceSlot outgoing;
     bool xaudioTried = false;
+    ULONGLONG xaudioRetryAt = 0;
     bool xaudioOk = false;
     float volume = 0.7f;
 
@@ -595,8 +620,10 @@ struct AudioEngine::Impl {
 
     bool ensureXAudio() {
         if (xaudioOk) return true;
-        if (xaudioTried) return false;
+        const ULONGLONG now = GetTickCount64();
+        if (xaudioTried && now < xaudioRetryAt) return false;
         xaudioTried = true;
+        xaudioRetryAt = now + 2000;
         HRESULT hr = XAudio2Create(&xaudio, 0, XAUDIO2_DEFAULT_PROCESSOR);
         if (FAILED(hr) || !xaudio) return false;
         hr = xaudio->CreateMasteringVoice(&master);
@@ -672,10 +699,9 @@ void workerMain(AudioEngine::Impl* d) {
         }
         DecodedClip clip;
         std::string err;
-        const std::string token = r.token.empty() ? narrow(d->tokenFromEnv) : r.token;
         std::wstring file =
-            d->cacheDir + L"\\" + widen(r.id) + (token.empty() ? L".mp3" : L".full.mp3");
-        bool ok = downloadPreview(r.id, token, d->cacheDir, file, err);
+            d->cacheDir + L"\\" + cacheSafeId(r.id) + (r.token.empty() ? L".mp3" : L".full.mp3");
+        bool ok = downloadPreview(r.id, r.token, d->cacheDir, file, err);
         if (ok) ok = decodeFile(file, d->cacheDir, clip, err);
         {
             std::lock_guard<std::mutex> lock(d->m);
@@ -726,6 +752,7 @@ void AudioEngine::init(const std::string& fallbackDir) {
     };
     const std::wstring primaryBase = root + L"\\Ymaui";
     const std::wstring primary = primaryBase + L"\\cache";
+    CreateDirectoryW(primaryBase.c_str(), nullptr);
     std::wstring fallbackBase = widen(fallbackDir);
     if (!fallbackBase.empty() && fallbackBase.back() != L'/' && fallbackBase.back() != L'\\') {
         fallbackBase.push_back(L'\\');
@@ -757,7 +784,6 @@ void AudioEngine::init(const std::string& fallbackDir) {
 #ifdef YMAUI_CONSOLE
     std::fprintf(stderr, "[audio] auth=%s\n", d_->tokenFromEnv.empty() ? "none" : "account");
 #endif
-    d_->worker = std::thread(workerMain, d_);
 }
 
 void AudioEngine::shutdown() {
@@ -786,10 +812,13 @@ void AudioEngine::load(const std::string& yandexId, const std::string& token) {
         std::lock_guard<std::mutex> lock(d_->m);
         d_->req.gen += 1;
         d_->req.id = yandexId;
-        d_->req.token = token;
+        d_->req.token = token.empty() ? narrow(d_->tokenFromEnv) : token;
         d_->activeGen = d_->req.gen;
         d_->pending = true;
         d_->doneGen = 0;
+        d_->doneReady = false;
+        d_->doneError.clear();
+        d_->doneClip = {};
         d_->resultTaken = true;
     }
     d_->readyFlag = false;
@@ -807,22 +836,32 @@ void AudioEngine::load(const std::string& yandexId, const std::string& token) {
         }
     }
     d_->cv.notify_all();
+    if (!d_->worker.joinable()) d_->worker = std::thread(workerMain, d_);
 }
 
 int AudioEngine::poll(std::string& error) {
     if (!d_) return 0;
     DecodedClip clip;
     std::string id;
+    bool failed = false;
     {
         std::unique_lock<std::mutex> lock(d_->m);
         if (d_->doneGen != d_->activeGen || d_->resultTaken) return 0;
         d_->resultTaken = true;
         if (!d_->doneReady) {
             error = d_->doneError;
-            return -1;
+            failed = true;
+        } else {
+            clip = std::move(d_->doneClip);
+            id = d_->doneId;
         }
-        clip = std::move(d_->doneClip);
-        id = d_->doneId;
+    }
+    if (failed) {
+        d_->readyFlag = false;
+        d_->pcm.reset();
+        d_->destroySlot(d_->current);
+        d_->destroySlot(d_->outgoing);
+        return -1;
     }
     d_->installClip(clip, id);
     return 1;
@@ -909,10 +948,16 @@ void AudioEngine::setVolume(float v) {
     if (d_->master) d_->master->SetVolume(d_->volume);
 }
 
-std::string AudioEngine::token() const { return d_ ? narrow(d_->tokenFromEnv) : std::string(); }
+std::string AudioEngine::token() const {
+    if (!d_) return {};
+    std::lock_guard<std::mutex> lock(d_->m);
+    return narrow(d_->tokenFromEnv);
+}
 
 void AudioEngine::setToken(const std::string& token) {
-    if (d_) d_->tokenFromEnv = widen(token);
+    if (!d_) return;
+    std::lock_guard<std::mutex> lock(d_->m);
+    d_->tokenFromEnv = widen(token);
 }
 
 float AudioEngine::levelAt(double seconds) const {
@@ -982,26 +1027,6 @@ bool yandexAccountUid(const std::string& token, std::string& uid, std::string& e
         return false;
     }
     return true;
-}
-
-std::string jsonIdAt(const std::string& body, size_t& p, size_t end) {
-    size_t colon = body.find(':', p);
-    if (colon == std::string::npos || colon >= end) return {};
-    size_t v = colon + 1;
-    while (v < end && (body[v] == ' ' || body[v] == '\t' || body[v] == '\n' || body[v] == '\r')) ++v;
-    std::string out;
-    if (v < end && body[v] == '"') {
-        ++v;
-        while (v < end && body[v] != '"') {
-            if (body[v] == '\\' && v + 1 < end) ++v;
-            out.push_back(body[v++]);
-        }
-        ++v;
-    } else {
-        while (v < end && ((body[v] >= '0' && body[v] <= '9') || body[v] == '-')) out.push_back(body[v++]);
-    }
-    p = v;
-    return out;
 }
 
 size_t jsonSkipWs(const std::string& s, size_t p, size_t end) {
@@ -1231,25 +1256,23 @@ bool yandexFetchLikedTrackIds(const std::string& token, std::vector<std::string>
         if (err.empty()) err = "Не удалось обновить лайки (HTTP " + std::to_string(status) + ")";
         return false;
     }
-    size_t p = body.find("\"tracks\"");
-    if (p == std::string::npos) {
+    size_t libraryBegin = 0, libraryEnd = 0;
+    if (!jsonValueRange(body, "library", libraryBegin, libraryEnd) ||
+        body[libraryBegin] != '{') {
         err = "В ответе нет списка лайков";
         return false;
     }
-    p = body.find('[', p);
-    if (p == std::string::npos) {
+    const std::string library = body.substr(libraryBegin, libraryEnd - libraryBegin);
+    size_t tracksBegin = 0, tracksEnd = 0;
+    if (!jsonValueRange(library, "tracks", tracksBegin, tracksEnd) ||
+        library[tracksBegin] != '[') {
         err = "В ответе нет списка лайков";
         return false;
     }
-    const size_t end = body.find(']', p);
-    if (end == std::string::npos) {
-        err = "В ответе нет списка лайков";
-        return false;
-    }
-    ++p;
-    while ((p = body.find("\"id\"", p)) != std::string::npos && p < end) {
-        const std::string id = jsonIdAt(body, p, end);
-        if (!id.empty()) ids.push_back(id);
+    std::unordered_set<std::string> seen;
+    for (const std::string& item : jsonObjectArray(library, "tracks")) {
+        const std::string id = jsonText(item, "id");
+        if (validTrackId(id) && seen.insert(id).second) ids.push_back(id);
     }
     return true;
 }
@@ -1346,7 +1369,7 @@ bool wjParseWaveResponse(const std::string& response, const std::string& coverDi
         const std::string track = item.substr(tb, te - tb);
         YandexWaveTrack w;
         w.id = jsonText(track, "id");
-        if (w.id.empty()) continue;
+        if (!validTrackId(w.id) || jsonText(track, "available") == "false") continue;
         w.title = jsonText(track, "title");
         const auto artists = jsonObjectArray(track, "artists");
         if (!artists.empty()) w.artist = jsonText(artists.front(), "name");
@@ -1440,15 +1463,25 @@ std::string trimToken(std::string s) {
 }
 
 bool writeBinaryFileW(const std::wstring& path, const std::string& data) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+    const std::wstring tmp = path + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
     const bool ok = data.empty() ||
                     (WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
                      written == data.size());
+    if (ok) FlushFileBuffers(h);
     CloseHandle(h);
-    return ok;
+    if (!ok) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    return true;
 }
 
 bool readBinaryFileW(const std::wstring& path, std::string& out) {
@@ -1548,7 +1581,10 @@ bool decryptTokenBlob(const std::string& blob, std::string& token) {
 YandexWaveTrack wjTrackFromObject(const std::string& track, const std::string& params = {}) {
     YandexWaveTrack w;
     w.id = jsonText(track, "id");
-    if (w.id.empty()) return w;
+    if (!validTrackId(w.id)) {
+        w.id.clear();
+        return w;
+    }
     if (jsonText(track, "available") == "false") {
         w.id.clear();
         return w;

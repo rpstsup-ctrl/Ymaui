@@ -676,11 +676,12 @@ int runApp(HINSTANCE instance) {
         ensureConsoleForOutput();
         std::fprintf(stderr, "Ymaui: init failed: %s\n", rt.renderer.error().c_str());
         std::string msg = "Не удалось запустить Direct3D 11.\n\n" + rt.renderer.error();
-    MessageBoxA(hwnd, msg.c_str(), "Ymaui — ошибка", MB_ICONERROR | MB_OK);
+        MessageBoxW(hwnd, toWide(msg).c_str(), L"Ymaui — ошибка", MB_ICONERROR | MB_OK);
         DestroyWindow(hwnd);
         if (argv) LocalFree(argv);
         return 2;
     }
+    const HRESULT comInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     rt.app.init(rt.renderer, baseDir);
     if (!rt.app.version().empty()) {
         SetWindowTextW(hwnd, (std::wstring(L"Ymaui ") + toWide(rt.app.version())).c_str());
@@ -793,10 +794,12 @@ int runApp(HINSTANCE instance) {
     }
     timeEndPeriod(1);
     for (UINT key : mediaKeys) UnregisterHotKey(hwnd, key);
-    smtcShutdown();
+    if (IsWindow(hwnd)) DestroyWindow(hwnd);
     rt.app.shutdown();
+    smtcShutdown();
     rt.initOk = false;
     rt.renderer.shutdown();
+    if (SUCCEEDED(comInit)) CoUninitialize();
     return 0;
 }
 

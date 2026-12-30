@@ -47,6 +47,7 @@ public:
     void artOrb(int layer, Rect rect, int moodIndex, double time, float alpha = 1.f);
     bool loadCoverImage(int slot, const std::string& path, int maxDim = 256);
     bool hasCoverImage(int slot) const;
+    bool popEvictedCoverSlot(int& slot);
     void addImage(int layer, Rect rect, int slot, float radius, float reveal = 1.f,
                   float alpha = 1.f);
     void addFill(int layer, Rect rect, float radius, float fraction, Col top, Col bottom,
@@ -159,7 +160,12 @@ private:
 
     static constexpr int kLayers = 10;
     static constexpr int kCoverSlots = 4096;
+    static constexpr int kTrackCoverSlots = 3800;
+    static constexpr int kCoverCacheLimit = 64;
+    void touchCoverSlot(int slot);
     ID3D11ShaderResourceView* coverSrv_[kCoverSlots]{};
+    std::vector<int> coverLru_;
+    std::vector<int> evictedCoverSlots_;
     Layer layers_[kLayers];
     std::vector<ShapeVertex> shapeBatch_;
     std::vector<GlyphVertex> glyphBatch_;

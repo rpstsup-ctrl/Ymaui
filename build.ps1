@@ -31,7 +31,8 @@ $sources = @(
     'src/renderer.cpp', 'src/atlas.cpp', 'src/data.cpp', 'src/stb_image_impl.cpp',
     'src/smtc.cpp', 'src/discord_rpc.cpp'
 )
-$flags = @('-std=c++20', '-O2', '-target', 'x86_64-windows-gnu', '-Isrc')
+$flags = @('-std=c++20', '-Os', '-ffunction-sections', '-fdata-sections', '-fno-rtti',
+           '-target', 'x86_64-windows-gnu', '-Isrc', '-Wl,--gc-sections')
 $libs = @(
     '-ld3d11', '-ldxgi', '-ld3dcompiler_47', '-luser32', '-lgdi32', '-ldwmapi',
     '-lwinhttp', '-lbcrypt', '-lcrypt32', '-lxaudio2_8', '-lmfplat', '-lmfreadwrite',
