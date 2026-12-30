@@ -57,7 +57,8 @@ private:
         DRAG_SEEK_HERO = 1,
         DRAG_SEEK_MINI = 2,
         DRAG_VOLUME = 3,
-        DRAG_SETTINGS_BRIGHTNESS = 4
+        DRAG_SETTINGS_BRIGHTNESS = 4,
+        DRAG_SEEK_EXPANDED = 5
     };
     enum UpdatePhase {
         UPDATE_IDLE = 0,
@@ -89,10 +90,13 @@ private:
         ICON_BRAND,
         ICON_BRAND_LARGE,
         ICON_PIN,
+        ICON_REPEAT,
+        ICON_CHEVRON_DOWN,
         ICON_LAST
     };
     static constexpr int kLikedCoverSlot = 3800;
     static constexpr int kPlaylistCoverBase = 3810;
+    static constexpr int kMaxAccountPlaylists = 100;
 
     struct Region {
         int id = 0;
@@ -199,6 +203,7 @@ private:
     void requestRemoveTrackFromPlaylist(int trackIndex);
     void requestRenamePlaylist(int playlistIndex, const std::string& title);
     void requestDeletePlaylist(int playlistIndex);
+    void requestRemovePlaylistLike(int playlistIndex);
     void requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex);
     void submitPlaylistRename();
     void requestToggleDislike(int trackIndex);
@@ -212,10 +217,11 @@ private:
     void saveAppSettings();
     void loadPins();
     bool savePins();
-    bool isPlaylistPinned(int kind) const;
+    bool isPlaylistPinned(const std::string& key) const;
     bool isTrackPinned(const std::string& yandexId) const;
     std::string coverUrlForTrack(int index) const;
-    int accountPlaylistIndexForKind(int kind) const;
+    std::string playlistKey(const Playlist& pl) const;
+    int accountPlaylistIndexForKey(const std::string& key) const;
     void togglePlaylistPin(int playlistIndex);
     void toggleTrackPin(int trackIndex);
     void unpinPinnedPlaylist(int pinnedPos);
@@ -225,8 +231,10 @@ private:
     void toggleLikedPin();
     void playPinnedLiked();
     std::vector<int> allLikedIds() const;
-    void beginRemoval(int kind, int id);
-    float removalProgress(int kind, int id) const;
+    void beginWaveRemoval(int waveId);
+    void beginPlaylistRemoval(const std::string& key);
+    float waveRemovalProgress(int waveId) const;
+    float playlistRemovalProgress(const std::string& key) const;
     bool hasPendingPlaylistRemoval() const;
     void updateRemovals(double dt);
     void removeAccountPlaylistLocal(int index);
@@ -250,6 +258,8 @@ private:
     void closeWaveRename();
     void submitWaveRename();
     bool anyOverlayClosing() const;
+    void openExpandedPlayer();
+    void closeExpandedPlayer();
 
     void drawSidebarBg(Renderer& r);
     void drawSidebarContent(Renderer& r, int layer);
@@ -264,6 +274,7 @@ private:
     void drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool narrow,
                         int playlistPos = -1, bool dragging = false);
     void drawMiniPlayer(Renderer& r);
+    void drawExpandedPlayer(Renderer& r);
     void cancelTrackDrag();
     bool updateButtonVisible() const;
     void drawUpdateButton(Renderer& r);
@@ -310,6 +321,8 @@ private:
         std::string coverUrl;
         std::string coverPath;
         std::string playlistUid;
+        std::string playlistOwnerUid;
+        std::string playlistKey;
         int playlistKind = 0;
         std::string playlistTitle;
         std::string query;
@@ -341,6 +354,7 @@ private:
         std::vector<YandexWaveTrack> playlistTracks;
         std::string accountUid;
         std::string accountName;
+        std::string playlistKey;
         int playlistKind = 0;
         long long revision = 0;
         int createdKind = 0;
@@ -388,7 +402,8 @@ private:
     };
     struct PendingRemoval {
         int kind = 0;  // 0 = wave preset, 1 = playlist
-        int id = 0;    // wave id or playlist kind
+        int id = 0;    // wave id
+        std::string key;  // playlist identity
         float progress = 0.f;
     };
 
@@ -475,7 +490,7 @@ private:
     bool trackMenuClosing_ = false;
     int playlistMenuIndex_ = -1;
     int playlistMenuPage_ = -1;
-    int playlistMenuKind_ = 0;
+    std::string playlistMenuKey_;
     float playlistMenuAnim_ = 0.f;
     bool playlistMenuClosing_ = false;
     std::string playlistRename_;
@@ -487,7 +502,7 @@ private:
     int waveDraftColor_ = 0;
     int contextMenuKind_ = 0;  // 0 = none, 1 = playlist, 2 = wave preset
     int contextMenuIndex_ = -1;
-    int contextMenuPlaylistKind_ = 0;
+    std::string contextMenuPlaylistKey_;
     int contextMenuWaveId_ = 0;
     bool contextMenuOpen_ = false;
     float contextMenuAnim_ = 0.f;
@@ -498,7 +513,7 @@ private:
     int waveRenameId_ = 0;
     float waveRenameAnim_ = 0.f;
     std::string waveRenameText_;
-    std::vector<int> pinnedPlaylistKinds_;
+    std::vector<std::string> pinnedPlaylistKeys_;
     std::vector<PinnedTrack> pinnedTracks_;
     bool likedPinned_ = false;
     std::vector<WavePreset> wavePresets_;
@@ -519,7 +534,7 @@ private:
     std::string wavePresetsPath_;
     int nextWavePresetId_ = 1;
     bool pendingPinnedPlaylistPlay_ = false;
-    int pendingPinnedPlaylistKind_ = 0;
+    std::string pendingPinnedPlaylistKey_;
     std::unordered_map<std::string, PinnedRowAnim> pinnedRowAnim_;
     std::unordered_set<std::string> pinnedEntering_;
     std::vector<std::string> pinnedOrder_;
@@ -606,6 +621,10 @@ private:
     double refreshAt_ = -10.0;
     bool volumeOpen_ = false;
     float volumeAnim_ = 0.f;
+    bool expandedOpen_ = false;
+    float expandedAnim_ = 0.f;
+    float expandedControlsAnim_ = 0.f;
+    bool repeatTrack_ = false;
     bool likedMenuOpen_ = false;
     double likedMenuAt_ = -10.0;
     float volume_ = 0.7f;
@@ -653,6 +672,8 @@ private:
     Rect volumeButtonRect_;
     Rect heroSeekRect_;
     Rect miniSeekRect_;
+    Rect expandedCoverRect_;
+    Rect expandedSeekRect_;
     Rect volumeSliderRect_;
     Rect settingsBrightnessRect_;
 };

@@ -92,6 +92,8 @@ struct YandexAccountPlaylist {
     long long revision = 0;
     std::string title;
     std::string coverUrl;
+    std::string ownerUid;
+    bool liked = false;
 };
 
 struct YandexAccountLibrary {
@@ -100,6 +102,7 @@ struct YandexAccountLibrary {
     std::vector<YandexWaveTrack> likedTracks;
     std::vector<std::string> dislikedIds;
     std::vector<YandexAccountPlaylist> playlists;
+    std::vector<YandexAccountPlaylist> likedPlaylists;
 };
 
 bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& out,
@@ -107,6 +110,8 @@ bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& o
 bool yandexFetchPlaylistTracks(const std::string& token, const std::string& uid, int kind,
                                std::vector<YandexWaveTrack>& out, long long* revisionOut,
                                std::string& err);
+bool yandexRemovePlaylistLike(const std::string& token, const std::string& uid,
+                              const std::string& ownerUid, int kind, std::string& err);
 bool yandexSetTrackDislike(const std::string& token, const std::string& trackId, bool disliked,
                            std::string& err);
 bool yandexCreatePlaylist(const std::string& token, const std::string& uid,

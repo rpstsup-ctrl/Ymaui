@@ -2143,6 +2143,42 @@ bool yandexDownloadCover(const std::string& url, const std::string& path, std::s
 
 namespace {
 std::vector<std::string> wjParseTrackIds(const std::string& body);
+
+std::string wjPlaylistCoverUrl(const std::string& pl) {
+    size_t cb = 0, ce = 0;
+    if (jsonValueRange(pl, "cover", cb, ce) && pl[cb] == '{') {
+        const std::string cover = pl.substr(cb, ce - cb);
+        const std::string url = waveCoverUrl(jsonText(cover, "uri"));
+        if (!url.empty()) return url;
+        const auto items = jsonStringArray(cover, "itemsUri");
+        if (!items.empty()) return waveCoverUrl(items.front());
+    }
+    return waveCoverUrl(jsonText(pl, "ogImage"));
+}
+
+std::string wjPlaylistOwnerUid(const std::string& pl) {
+    size_t ob = 0, oe = 0;
+    if (jsonValueRange(pl, "owner", ob, oe) && pl[ob] == '{') {
+        const std::string uid = jsonText(pl.substr(ob, oe - ob), "uid");
+        if (!uid.empty()) return uid;
+    }
+    return jsonText(pl, "uid");
+}
+
+YandexAccountPlaylist wjPlaylistFromObject(const std::string& pl,
+                                           const std::string& fallbackOwner,
+                                           bool liked) {
+    YandexAccountPlaylist p;
+    p.kind = static_cast<int>(jsonNumber(pl, "kind", 0.0));
+    p.title = jsonText(pl, "title");
+    p.trackCount = static_cast<int>(jsonNumber(pl, "trackCount", 0.0));
+    p.revision = static_cast<long long>(jsonNumber(pl, "revision", 0.0));
+    p.coverUrl = wjPlaylistCoverUrl(pl);
+    p.ownerUid = wjPlaylistOwnerUid(pl);
+    if (p.ownerUid.empty()) p.ownerUid = fallbackOwner;
+    p.liked = liked;
+    return p;
+}
 }
 
 bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& out,
@@ -2184,26 +2220,26 @@ bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& o
     std::string body;
     if (!wjGet("/users/" + uid + "/playlists/list", token, body, err)) return false;
     for (const std::string& pl : jsonObjectArray(body, "result")) {
-        YandexAccountPlaylist p;
-        p.kind = static_cast<int>(jsonNumber(pl, "kind", 0.0));
-        p.title = jsonText(pl, "title");
-        p.trackCount = static_cast<int>(jsonNumber(pl, "trackCount", 0.0));
-        p.revision = static_cast<long long>(jsonNumber(pl, "revision", 0.0));
-        size_t cb = 0, ce = 0;
-        if (jsonValueRange(pl, "cover", cb, ce) && pl[cb] == '{') {
-            const std::string cover = pl.substr(cb, ce - cb);
-            p.coverUrl = waveCoverUrl(jsonText(cover, "uri"));
-            if (p.coverUrl.empty()) {
-                const auto items = jsonStringArray(cover, "itemsUri");
-                if (!items.empty()) p.coverUrl = waveCoverUrl(items.front());
-            }
-        }
-        if (p.coverUrl.empty()) {
-            const std::string og = jsonText(pl, "ogImage");
-            if (!og.empty()) p.coverUrl = waveCoverUrl(og);
-        }
+        YandexAccountPlaylist p = wjPlaylistFromObject(pl, uid, false);
         if (p.kind <= 0 || p.title.empty()) continue;
         out.playlists.push_back(std::move(p));
+    }
+    std::string likedBody;
+    if (!wjGet("/users/" + uid + "/likes/playlists", token, likedBody, err)) return false;
+    std::unordered_set<std::string> seen;
+    for (const auto& own : out.playlists) {
+        seen.insert(own.ownerUid + ":" + std::to_string(own.kind));
+    }
+    for (const std::string& item : jsonObjectArray(likedBody, "result")) {
+        size_t pb = 0, pe = 0;
+        if (!jsonValueRange(item, "playlist", pb, pe) || item[pb] != '{') continue;
+        const std::string pl = item.substr(pb, pe - pb);
+        if (jsonText(pl, "available") == "false") continue;
+        YandexAccountPlaylist p = wjPlaylistFromObject(pl, {}, true);
+        if (p.kind <= 0 || p.title.empty() || p.ownerUid.empty()) continue;
+        if (p.ownerUid == uid) continue;
+        if (!seen.insert(p.ownerUid + ":" + std::to_string(p.kind)).second) continue;
+        out.likedPlaylists.push_back(std::move(p));
     }
     return true;
 }
@@ -2230,6 +2266,31 @@ bool yandexFetchPlaylistTracks(const std::string& token, const std::string& uid,
         if (!jsonValueRange(item, "track", tb, te) || item[tb] != '{') continue;
         YandexWaveTrack w = wjTrackFromObject(item.substr(tb, te - tb));
         if (!w.id.empty()) out.push_back(std::move(w));
+    }
+    return true;
+}
+
+bool yandexRemovePlaylistLike(const std::string& token, const std::string& uid,
+                              const std::string& ownerUid, int kind, std::string& err) {
+    if (token.empty() || uid.empty() || ownerUid.empty() || kind <= 0) {
+        err = "Недостаточно данных для снятия лайка";
+        return false;
+    }
+    const std::string form = "playlist-ids=" + ownerUid + "%3A" + std::to_string(kind);
+    std::string response;
+    long status = 0;
+    if (!httpGet("https://api.music.yandex.net/users/" + uid + "/likes/playlists/remove",
+                 token, response, status, err, L"POST", form,
+                 L"application/x-www-form-urlencoded")) {
+        if (err.empty()) {
+            err = "Не удалось снять лайк с плейлиста (HTTP " + std::to_string(status) + ")";
+        }
+        return false;
+    }
+    const std::string result = jsonText(response, "result");
+    if (!result.empty() && result != "ok") {
+        err = "Яндекс Музыка не сняла лайк с плейлиста";
+        return false;
     }
     return true;
 }

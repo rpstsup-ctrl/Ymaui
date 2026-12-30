@@ -249,6 +249,27 @@ bool parsePinnedNumberKey(const std::string& key, char prefix, int& value) {
     return true;
 }
 
+bool parsePlaylistPinKey(const std::string& key, int& kind) {
+    if (key.empty()) return false;
+    const size_t colon = key.find(':');
+    if (colon != std::string::npos) {
+        if (colon == 0 || colon + 1 >= key.size()) return false;
+        for (size_t i = 0; i < colon; ++i) {
+            const unsigned char c = static_cast<unsigned char>(key[i]);
+            if (c < 33 || c == ':' || c == '\t') return false;
+        }
+        if (key.find(':', colon + 1) != std::string::npos) return false;
+    }
+    const size_t start = colon == std::string::npos ? 0 : colon + 1;
+    char* end = nullptr;
+    const long value = std::strtol(key.c_str() + start, &end, 10);
+    if (end == key.c_str() + start || *end != '\0' || value <= 0 || value > 1000000) {
+        return false;
+    }
+    kind = static_cast<int>(value);
+    return true;
+}
+
 }  // namespace
 
 namespace {
@@ -465,7 +486,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3.3";
+    appVersion_ = "0.4";
     {
         const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
         const size_t lineEnd = version.find_first_of("\r\n");
@@ -542,6 +563,7 @@ void App::loadRendererAssets() {
         {ICON_PAUSE_PLAIN, "pause_plain"},   {ICON_LIGHTNING, "lightning"},
         {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "Ymaui_wordmark_small"},
         {ICON_BRAND_LARGE, "Ymaui_wordmark"}, {ICON_PIN, "pin"},
+        {ICON_REPEAT, "repeat"},             {ICON_CHEVRON_DOWN, "chevron_down"},
     };
     for (const auto& ic : icons) {
         const int iconDim = (ic.slot == ICON_BRAND || ic.slot == ICON_BRAND_LARGE) ? 0 : 64;
@@ -604,7 +626,7 @@ void App::saveAppSettings() {
 
 void App::loadPins() {
     pinsPath_ = pinsStoragePath(baseDir_, "pins.dat");
-    pinnedPlaylistKinds_.clear();
+    pinnedPlaylistKeys_.clear();
     pinnedTracks_.clear();
     likedPinned_ = false;
     std::istringstream f(readTextFileUtf8(pinsPath_));
@@ -624,12 +646,12 @@ void App::loadPins() {
             start = tab + 1;
         }
         if (fields[0] == "P" && fields.size() >= 2) {
-            char* end = nullptr;
-            const long kind = std::strtol(fields[1].c_str(), &end, 10);
-            if (end == fields[1].c_str() || kind <= 0 || kind > 1000000) continue;
-            if (!containsInt(pinnedPlaylistKinds_, static_cast<int>(kind)) &&
-                pinnedPlaylistKinds_.size() < 5000) {
-                pinnedPlaylistKinds_.push_back(static_cast<int>(kind));
+            int kind = 0;
+            if (!parsePlaylistPinKey(fields[1], kind)) continue;
+            if (std::find(pinnedPlaylistKeys_.begin(), pinnedPlaylistKeys_.end(), fields[1]) ==
+                    pinnedPlaylistKeys_.end() &&
+                pinnedPlaylistKeys_.size() < 5000) {
+                pinnedPlaylistKeys_.push_back(fields[1]);
             }
         } else if (fields[0] == "L") {
             likedPinned_ = true;
@@ -663,7 +685,7 @@ bool App::savePins() {
     if (pinsPath_.empty()) return false;
     std::ostringstream f;
     if (likedPinned_) f << "L\t1\n";
-    for (const int kind : pinnedPlaylistKinds_) f << "P\t" << kind << "\n";
+    for (const auto& key : pinnedPlaylistKeys_) f << "P\t" << key << "\n";
     for (const auto& pin : pinnedTracks_) {
         f << "T\t" << pinEncode(pin.yandexId) << "\t" << pinEncode(pin.title) << "\t"
           << pinEncode(pin.artist) << "\t" << pin.duration << "\t" << pinEncode(pin.coverUrl) << "\n";
@@ -742,9 +764,9 @@ bool App::saveWavePresets() {
 
 std::vector<std::string> App::defaultPinnedKeys() const {
     std::vector<std::string> keys;
-    keys.reserve(pinnedPlaylistKinds_.size() + wavePresets_.size() + pinnedTracks_.size() + 1);
+    keys.reserve(pinnedPlaylistKeys_.size() + wavePresets_.size() + pinnedTracks_.size() + 1);
     if (likedPinned_) keys.push_back("L");
-    for (const int kind : pinnedPlaylistKinds_) keys.push_back("P" + std::to_string(kind));
+    for (const auto& key : pinnedPlaylistKeys_) keys.push_back("P" + key);
     for (const auto& preset : wavePresets_) {
         if (preset.pinned) keys.push_back("W" + std::to_string(preset.id));
     }
@@ -770,9 +792,12 @@ void App::loadPinnedOrder() {
         const char prefix = line[0];
         if (prefix == 'L') {
             if (line != "L") continue;
-        } else if (prefix == 'P' || prefix == 'W') {
+        } else if (prefix == 'W') {
             int value = 0;
             if (!parsePinnedNumberKey(line, prefix, value)) continue;
+        } else if (prefix == 'P') {
+            int kind = 0;
+            if (!parsePlaylistPinKey(line.substr(1), kind)) continue;
         } else if (prefix == 'T') {
             if (line.size() < 2) continue;
             bool clean = true;
@@ -864,8 +889,9 @@ void App::finishPinnedDrag(bool commit) {
     pinDragReordered_ = false;
 }
 
-bool App::isPlaylistPinned(int kind) const {
-    return containsInt(pinnedPlaylistKinds_, kind);
+bool App::isPlaylistPinned(const std::string& key) const {
+    return std::find(pinnedPlaylistKeys_.begin(), pinnedPlaylistKeys_.end(), key) !=
+           pinnedPlaylistKeys_.end();
 }
 
 bool App::isTrackPinned(const std::string& yandexId) const {
@@ -886,24 +912,28 @@ std::string App::coverUrlForTrack(int index) const {
                : std::string();
 }
 
-int App::accountPlaylistIndexForKind(int kind) const {
+std::string App::playlistKey(const Playlist& pl) const {
+    if (pl.liked) return pl.ownerUid + ":" + std::to_string(pl.kind);
+    return std::to_string(pl.kind);
+}
+
+int App::accountPlaylistIndexForKey(const std::string& key) const {
     for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
-        if (accountPlaylists_[i].kind == kind) return i;
+        if (playlistKey(accountPlaylists_[i]) == key) return i;
     }
     return -1;
 }
 
 void App::togglePlaylistPin(int playlistIndex) {
     if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
-    const int kind = accountPlaylists_[playlistIndex].kind;
-    if (kind <= 0) return;
-    const auto it = std::find(pinnedPlaylistKinds_.begin(), pinnedPlaylistKinds_.end(), kind);
-    const bool wasPinned = it != pinnedPlaylistKinds_.end();
+    const std::string key = playlistKey(accountPlaylists_[playlistIndex]);
+    const auto it = std::find(pinnedPlaylistKeys_.begin(), pinnedPlaylistKeys_.end(), key);
+    const bool wasPinned = it != pinnedPlaylistKeys_.end();
     if (wasPinned) {
-        pinnedPlaylistKinds_.erase(it);
-    } else if (pinnedPlaylistKinds_.size() < 5000) {
-        pinnedPlaylistKinds_.push_back(kind);
-        pinnedEntering_.insert("P" + std::to_string(kind));
+        pinnedPlaylistKeys_.erase(it);
+    } else if (pinnedPlaylistKeys_.size() < 5000) {
+        pinnedPlaylistKeys_.push_back(key);
+        pinnedEntering_.insert("P" + key);
     }
     toast(savePins() ? (wasPinned ? "Плейлист откреплён" : "Плейлист закреплён")
                      : "Не удалось сохранить закреплённое");
@@ -933,8 +963,8 @@ void App::toggleTrackPin(int trackIndex) {
 }
 
 void App::unpinPinnedPlaylist(int pinnedPos) {
-    if (pinnedPos < 0 || pinnedPos >= static_cast<int>(pinnedPlaylistKinds_.size())) return;
-    pinnedPlaylistKinds_.erase(pinnedPlaylistKinds_.begin() + pinnedPos);
+    if (pinnedPos < 0 || pinnedPos >= static_cast<int>(pinnedPlaylistKeys_.size())) return;
+    pinnedPlaylistKeys_.erase(pinnedPlaylistKeys_.begin() + pinnedPos);
     if (!savePins()) toast("Не удалось сохранить закреплённое");
 }
 
@@ -945,9 +975,9 @@ void App::unpinPinnedTrack(int pinnedPos) {
 }
 
 void App::openPinnedPlaylist(int pinnedPos) {
-    if (pinnedPos < 0 || pinnedPos >= static_cast<int>(pinnedPlaylistKinds_.size())) return;
-    const int kind = pinnedPlaylistKinds_[pinnedPos];
-    const int index = accountPlaylistIndexForKind(kind);
+    if (pinnedPos < 0 || pinnedPos >= static_cast<int>(pinnedPlaylistKeys_.size())) return;
+    const std::string key = pinnedPlaylistKeys_[pinnedPos];
+    const int index = accountPlaylistIndexForKey(key);
     if (index < 0) {
         toast("Плейлист недоступен");
         return;
@@ -964,7 +994,7 @@ void App::openPinnedPlaylist(int pinnedPos) {
         return;
     }
     pendingPinnedPlaylistPlay_ = true;
-    pendingPinnedPlaylistKind_ = kind;
+    pendingPinnedPlaylistKey_ = key;
     requestPlaylistTracks(index);
     toast("Загружаю плейлист…");
 }
@@ -1039,33 +1069,47 @@ void App::deleteWavePreset(int presetIndex) {
     toast(saveWavePresets() ? "Волна удалена" : "Не удалось сохранить волны");
 }
 
-void App::beginRemoval(int kind, int id) {
-    if (kind == 0) {
-        bool exists = false;
-        for (const auto& preset : wavePresets_) {
-            if (preset.id == id) {
-                exists = true;
-                break;
-            }
+void App::beginWaveRemoval(int waveId) {
+    bool exists = false;
+    for (const auto& preset : wavePresets_) {
+        if (preset.id == waveId) {
+            exists = true;
+            break;
         }
-        if (!exists) return;
-    } else if (kind == 1) {
-        if (accountPlaylistIndexForKind(id) < 0) return;
-    } else {
-        return;
     }
+    if (!exists) return;
     for (const auto& removal : removals_) {
-        if (removal.kind == kind && removal.id == id) return;
+        if (removal.kind == 0 && removal.id == waveId) return;
     }
     PendingRemoval removal;
-    removal.kind = kind;
-    removal.id = id;
+    removal.kind = 0;
+    removal.id = waveId;
     removals_.push_back(removal);
 }
 
-float App::removalProgress(int kind, int id) const {
+void App::beginPlaylistRemoval(const std::string& key) {
+    if (accountPlaylistIndexForKey(key) < 0) return;
     for (const auto& removal : removals_) {
-        if (removal.kind == kind && removal.id == id) {
+        if (removal.kind == 1 && removal.key == key) return;
+    }
+    PendingRemoval removal;
+    removal.kind = 1;
+    removal.key = key;
+    removals_.push_back(std::move(removal));
+}
+
+float App::waveRemovalProgress(int waveId) const {
+    for (const auto& removal : removals_) {
+        if (removal.kind == 0 && removal.id == waveId) {
+            return std::clamp(removal.progress, 0.f, 1.f);
+        }
+    }
+    return 0.f;
+}
+
+float App::playlistRemovalProgress(const std::string& key) const {
+    for (const auto& removal : removals_) {
+        if (removal.kind == 1 && removal.key == key) {
             return std::clamp(removal.progress, 0.f, 1.f);
         }
     }
@@ -1081,7 +1125,7 @@ bool App::hasPendingPlaylistRemoval() const {
 
 void App::removeAccountPlaylistLocal(int index) {
     if (index < 0 || index >= static_cast<int>(accountPlaylists_.size())) return;
-    const int kind = accountPlaylists_[index].kind;
+    const std::string key = playlistKey(accountPlaylists_[index]);
     const bool removedSelected = selectedPlaylist_ == index;
     accountPlaylists_.erase(accountPlaylists_.begin() + index);
     auto eraseAt = [&](auto& values) {
@@ -1110,19 +1154,19 @@ void App::removeAccountPlaylistLocal(int index) {
     if (playlistMenuIndex_ == index) {
         playlistMenuPage_ = -1;
         playlistMenuIndex_ = -1;
-        playlistMenuKind_ = 0;
+        playlistMenuKey_.clear();
         playlistMenuClosing_ = false;
         playlistMenuAnim_ = 0.f;
     } else if (playlistMenuIndex_ > index) {
         --playlistMenuIndex_;
     }
-    if (pendingPinnedPlaylistPlay_ && pendingPinnedPlaylistKind_ == kind) {
+    if (pendingPinnedPlaylistPlay_ && pendingPinnedPlaylistKey_ == key) {
         pendingPinnedPlaylistPlay_ = false;
-        pendingPinnedPlaylistKind_ = 0;
+        pendingPinnedPlaylistKey_.clear();
     }
-    const auto pin = std::find(pinnedPlaylistKinds_.begin(), pinnedPlaylistKinds_.end(), kind);
-    if (pin != pinnedPlaylistKinds_.end()) {
-        pinnedPlaylistKinds_.erase(pin);
+    const auto pin = std::find(pinnedPlaylistKeys_.begin(), pinnedPlaylistKeys_.end(), key);
+    if (pin != pinnedPlaylistKeys_.end()) {
+        pinnedPlaylistKeys_.erase(pin);
         savePins();
     }
     if (removedSelected && screen_ == SCR_PLAYLIST) goScreen(SCR_COLLECTION);
@@ -1138,6 +1182,7 @@ void App::updateRemovals(double dt) {
         }
         const int kind = it->kind;
         const int id = it->id;
+        const std::string key = it->key;
         it = removals_.erase(it);
         if (kind == 0) {
             for (int i = 0; i < static_cast<int>(wavePresets_.size()); ++i) {
@@ -1147,7 +1192,7 @@ void App::updateRemovals(double dt) {
                 }
             }
         } else if (kind == 1) {
-            const int playlistIndex = accountPlaylistIndexForKind(id);
+            const int playlistIndex = accountPlaylistIndexForKey(key);
             if (playlistIndex >= 0) {
                 removeAccountPlaylistLocal(playlistIndex);
                 removedPlaylist = true;
@@ -1660,6 +1705,7 @@ void App::likeWorkerMain() {
         out.refresh = job.refresh;
         out.waveOp = job.waveOp;
         out.playlistKind = job.playlistKind;
+        out.playlistKey = job.playlistKey;
         out.playlistTitle = job.playlistTitle;
         out.trackId = job.trackId;
         out.fromIndex = job.fromIndex;
@@ -1720,6 +1766,9 @@ void App::likeWorkerMain() {
                                                    job.revision, job.fromIndex, job.toIndex,
                                                    job.trackId, newRevision, out.error);
                 out.revision = newRevision;
+            } else if (job.waveOp == 16) {
+                out.ok = yandexRemovePlaylistLike(token, job.playlistUid, job.playlistOwnerUid,
+                                                  job.playlistKind, out.error);
             } else if (job.waveOp == 102) {
                 out.ok = yandexDeviceCode(kYandexOAuthClientId, out.deviceCode, out.userCode,
                                           out.verificationUrl, out.pollInterval, out.expiresIn,
@@ -2095,6 +2144,10 @@ void App::queueCoverDownload(int index, const std::string& url, const std::strin
     job.index = playlist ? -1 - index : index;
     if (playlist && index >= 0 && index < static_cast<int>(accountPlaylists_.size())) {
         job.playlistKind = accountPlaylists_[index].kind;
+        job.playlistKey = playlistKey(accountPlaylists_[index]);
+        job.playlistUid = accountPlaylists_[index].ownerUid.empty()
+                              ? accountUid_
+                              : accountPlaylists_[index].ownerUid;
     }
     job.coverUrl = url;
     job.coverPath = path;
@@ -2149,9 +2202,12 @@ void App::ensurePlaylistCover(int index) {
     }
     if (playlistCoverLoaded_[index]) return;
     if (playlistCoverTried_[index]) return;
+    const std::string coverOwner = accountPlaylists_[index].ownerUid.empty()
+                                       ? accountUid_
+                                       : accountPlaylists_[index].ownerUid;
     if (playlistCoverPaths_[index].empty()) {
         const std::string cached =
-            livePlaylistCoverPath(baseDir_, accountUid_, accountPlaylists_[index].kind);
+            livePlaylistCoverPath(baseDir_, coverOwner, accountPlaylists_[index].kind);
         if (fileExistsUtf8(cached)) playlistCoverPaths_[index] = cached;
     }
     if (index < static_cast<int>(playlistCoverRetryAt_.size()) &&
@@ -2178,7 +2234,7 @@ void App::ensurePlaylistCover(int index) {
         return;
     }
     if (!playlistCoverUrls_[index].empty() && !playlistCoverQueued_[index]) {
-        const std::string path = livePlaylistCoverPath(baseDir_, accountUid_,
+        const std::string path = livePlaylistCoverPath(baseDir_, coverOwner,
                                                        accountPlaylists_[index].kind);
         queueCoverDownload(index, playlistCoverUrls_[index], path, true);
         playlistCoverQueued_[index] = 1;
@@ -2223,9 +2279,9 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     accountName_ = outcome.library.name;
     accountLibraryLoaded_ = true;
 #ifdef YMAUI_CONSOLE
-    std::fprintf(stderr, "[library] account=%s playlists=%zu liked=%zu\n",
+    std::fprintf(stderr, "[library] account=%s own=%zu liked-playlists=%zu liked=%zu\n",
                  accountName_.c_str(), outcome.library.playlists.size(),
-                 outcome.library.likedTracks.size());
+                 outcome.library.likedPlaylists.size(), outcome.library.likedTracks.size());
 #endif
     libraryRefreshAt_ = now_;
     const std::vector<Playlist> oldPlaylists = accountPlaylists_;
@@ -2236,23 +2292,35 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     const std::vector<uint8_t> oldCoverQueued = playlistCoverQueued_;
     const std::vector<uint8_t> oldCoverAttempts = playlistCoverAttempts_;
     const std::vector<double> oldCoverRetryAt = playlistCoverRetryAt_;
-    const int oldSelectedKind =
+    const std::string oldSelectedKey =
         (selectedPlaylist_ >= 0 && selectedPlaylist_ < static_cast<int>(oldPlaylists.size()))
-            ? oldPlaylists[selectedPlaylist_].kind
-            : 0;
-    const int oldQueueKind =
+            ? playlistKey(oldPlaylists[selectedPlaylist_])
+            : std::string();
+    const std::string oldQueueKey =
         (queueContext_ == 3 && queuePlaylistIndex_ >= 0 &&
          queuePlaylistIndex_ < static_cast<int>(oldPlaylists.size()))
-            ? oldPlaylists[queuePlaylistIndex_].kind
-            : 0;
-    accountPlaylists_.clear();
+            ? playlistKey(oldPlaylists[queuePlaylistIndex_])
+            : std::string();
+    std::vector<const YandexAccountPlaylist*> sources;
+    sources.reserve(kMaxAccountPlaylists);
     for (const auto& p : outcome.library.playlists) {
-        if (accountPlaylists_.size() >= 50) break;
+        if (sources.size() >= 50) break;
+        sources.push_back(&p);
+    }
+    for (const auto& p : outcome.library.likedPlaylists) {
+        if (sources.size() >= kMaxAccountPlaylists) break;
+        sources.push_back(&p);
+    }
+    accountPlaylists_.clear();
+    for (const auto* p : sources) {
         Playlist pl;
-        pl.title = p.title;
-        pl.kind = p.kind;
-        pl.trackCount = p.trackCount;
-        pl.revision = p.revision;
+        pl.title = p->title;
+        pl.kind = p->kind;
+        pl.trackCount = p->trackCount;
+        pl.revision = p->revision;
+        pl.ownerUid = p->ownerUid;
+        if (pl.ownerUid.empty()) pl.ownerUid = accountUid_;
+        pl.liked = p->liked;
         accountPlaylists_.push_back(std::move(pl));
     }
     playlistCoverUrls_.clear();
@@ -2262,10 +2330,9 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     playlistCoverQueued_.clear();
     playlistCoverAttempts_.clear();
     playlistCoverRetryAt_.clear();
-    for (size_t i = 0; i < accountPlaylists_.size() &&
-                       i < outcome.library.playlists.size();
+    for (size_t i = 0; i < accountPlaylists_.size() && i < sources.size();
          ++i) {
-        const auto& p = outcome.library.playlists[i];
+        const auto& p = *sources[i];
         playlistCoverUrls_.push_back(p.coverUrl);
         playlistCoverPaths_.push_back({});
         playlistCoverLoaded_.push_back(0);
@@ -2274,7 +2341,7 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
         playlistCoverAttempts_.push_back(0);
         playlistCoverRetryAt_.push_back(0.0);
         for (size_t old = 0; old < oldPlaylists.size(); ++old) {
-            if (oldPlaylists[old].kind != p.kind) continue;
+            if (playlistKey(oldPlaylists[old]) != playlistKey(accountPlaylists_[i])) continue;
             accountPlaylists_[i].tracks = oldPlaylists[old].tracks;
             accountPlaylists_[i].revision =
                 std::max(accountPlaylists_[i].revision, oldPlaylists[old].revision);
@@ -2296,28 +2363,27 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
         }
     }
     {
-        const size_t before = pinnedPlaylistKinds_.size();
-        pinnedPlaylistKinds_.erase(
-            std::remove_if(pinnedPlaylistKinds_.begin(), pinnedPlaylistKinds_.end(),
-                           [&](int kind) { return accountPlaylistIndexForKind(kind) < 0; }),
-            pinnedPlaylistKinds_.end());
-        if (pinnedPlaylistKinds_.size() != before) savePins();
+        const size_t before = pinnedPlaylistKeys_.size();
+        pinnedPlaylistKeys_.erase(
+            std::remove_if(pinnedPlaylistKeys_.begin(), pinnedPlaylistKeys_.end(),
+                           [&](const std::string& key) {
+                               return accountPlaylistIndexForKey(key) < 0;
+                           }),
+            pinnedPlaylistKeys_.end());
+        if (pinnedPlaylistKeys_.size() != before) savePins();
     }
-    if (oldSelectedKind > 0) {
-        for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
-            if (accountPlaylists_[i].kind == oldSelectedKind) {
-                selectedPlaylist_ = i;
-                break;
-            }
-        }
+    if (!oldSelectedKey.empty()) {
+        const int resolved = accountPlaylistIndexForKey(oldSelectedKey);
+        if (resolved >= 0) selectedPlaylist_ = resolved;
     }
-    if (oldQueueKind > 0) {
-        for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
-            if (accountPlaylists_[i].kind == oldQueueKind) {
-                queuePlaylistIndex_ = i;
-                break;
-            }
-        }
+    if (!oldQueueKey.empty()) {
+        const int resolved = accountPlaylistIndexForKey(oldQueueKey);
+        if (resolved >= 0) queuePlaylistIndex_ = resolved;
+    }
+    if (pendingPinnedPlaylistPlay_ && !pendingPinnedPlaylistKey_.empty() &&
+        accountPlaylistIndexForKey(pendingPinnedPlaylistKey_) < 0) {
+        pendingPinnedPlaylistPlay_ = false;
+        pendingPinnedPlaylistKey_.clear();
     }
     std::vector<std::pair<int, uint8_t>> pendingLiked;
     for (const int idx : pendingLikes_) {
@@ -2356,14 +2422,14 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
         requestPlaylistTracks(selectedPlaylist_);
     }
     if (selectedPlaylist_ >= static_cast<int>(accountPlaylists_.size())) selectedPlaylist_ = 0;
-    if (playlistMenuKind_ > 0) {
-        const int resolved = accountPlaylistIndexForKind(playlistMenuKind_);
+    if (!playlistMenuKey_.empty()) {
+        const int resolved = accountPlaylistIndexForKey(playlistMenuKey_);
         if (resolved >= 0) {
             playlistMenuIndex_ = resolved;
         } else {
             playlistMenuPage_ = -1;
             playlistMenuIndex_ = -1;
-            playlistMenuKind_ = 0;
+            playlistMenuKey_.clear();
             playlistMenuClosing_ = false;
             playlistMenuAnim_ = 0.f;
         }
@@ -2391,8 +2457,11 @@ void App::requestPlaylistTracks(int index) {
     job.waveOp = 7;
     job.index = index;
     job.gen = ++playlistLoadGen_;
-    job.playlistUid = accountUid_;
+    job.playlistUid = accountPlaylists_[index].ownerUid.empty()
+                          ? accountUid_
+                          : accountPlaylists_[index].ownerUid;
     job.playlistKind = accountPlaylists_[index].kind;
+    job.playlistKey = playlistKey(accountPlaylists_[index]);
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
         likeJobs_.push_back(std::move(job));
@@ -2404,13 +2473,13 @@ void App::applyPlaylistTracks(const LikeOutcome& outcome) {
     if (outcome.gen != playlistLoadGen_) return;
     playlistLoading_ = false;
     playlistLoadingIndex_ = -1;
-    const int index =
-        outcome.playlistKind > 0 ? accountPlaylistIndexForKind(outcome.playlistKind) : outcome.index;
+    const int index = !outcome.playlistKey.empty()
+                          ? accountPlaylistIndexForKey(outcome.playlistKey)
+                          : outcome.index;
     if (!outcome.ok || index < 0 || index >= static_cast<int>(accountPlaylists_.size())) {
-        if (pendingPinnedPlaylistPlay_ && index >= 0 &&
-            index < static_cast<int>(accountPlaylists_.size()) &&
-            accountPlaylists_[index].kind == pendingPinnedPlaylistKind_) {
+        if (pendingPinnedPlaylistPlay_ && outcome.playlistKey == pendingPinnedPlaylistKey_) {
             pendingPinnedPlaylistPlay_ = false;
+            pendingPinnedPlaylistKey_.clear();
         }
         if (!outcome.ok) toast("Не удалось загрузить плейлист");
         return;
@@ -2427,8 +2496,9 @@ void App::applyPlaylistTracks(const LikeOutcome& outcome) {
                  accountPlaylists_[index].kind, pl.trackCount);
 #endif
     if (selectedPlaylist_ == index && pl.trackCount == 0) toast("В плейлисте нет доступных треков");
-    if (pendingPinnedPlaylistPlay_ && pendingPinnedPlaylistKind_ == pl.kind) {
+    if (pendingPinnedPlaylistPlay_ && pendingPinnedPlaylistKey_ == outcome.playlistKey) {
         pendingPinnedPlaylistPlay_ = false;
+        pendingPinnedPlaylistKey_.clear();
         if (selectedPlaylist_ == index && !pl.tracks.empty()) {
             startQueue(3, pl.tracks, pl.tracks[0]);
         }
@@ -2446,13 +2516,13 @@ void App::openTrackMenu(int index) {
     newPlaylistOpen_ = false;
     playlistMenuPage_ = -1;
     playlistMenuIndex_ = -1;
-    playlistMenuKind_ = 0;
+    playlistMenuKey_.clear();
     playlistMenuClosing_ = false;
     playlistMenuAnim_ = 0.f;
     contextMenuOpen_ = false;
     contextMenuKind_ = 0;
     contextMenuIndex_ = -1;
-    contextMenuPlaylistKind_ = 0;
+    contextMenuPlaylistKey_.clear();
     contextMenuWaveId_ = 0;
     contextMenuAnim_ = 0.f;
     settingsOpen_ = false;
@@ -2500,13 +2570,14 @@ void App::requestAddToPlaylist(int trackIndex, int playlistIndex) {
         return;
     }
     const Playlist& pl = accountPlaylists_[playlistIndex];
-    if (pl.kind <= 0) return;
+    if (pl.kind <= 0 || pl.liked) return;
     LikeJob job;
     job.waveOp = 9;
     job.index = trackIndex;
     job.trackId = track(trackIndex).yandexId;
-    job.playlistUid = accountUid_;
+    job.playlistUid = pl.ownerUid.empty() ? accountUid_ : pl.ownerUid;
     job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
     job.revision = pl.revision;
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
@@ -2557,12 +2628,13 @@ void App::requestRemoveTrackFromPlaylist(int trackIndex) {
     }
     if (trackIndex < 0 || trackIndex >= trackCount()) return;
     const Playlist& pl = accountPlaylists_[selectedPlaylist_];
-    if (pl.kind <= 0) return;
+    if (pl.kind <= 0 || pl.liked) return;
     LikeJob job;
     job.waveOp = 12;
     job.index = selectedPlaylist_;
-    job.playlistUid = accountUid_;
+    job.playlistUid = pl.ownerUid.empty() ? accountUid_ : pl.ownerUid;
     job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
     job.trackId = track(trackIndex).yandexId;
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
@@ -2579,7 +2651,7 @@ void App::requestRenamePlaylist(int playlistIndex, const std::string& title) {
     }
     if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
     const Playlist& pl = accountPlaylists_[playlistIndex];
-    if (pl.kind <= 0) return;
+    if (pl.kind <= 0 || pl.liked) return;
     const std::string clean = trimSpaces(title);
     if (clean.empty() || utf8Count(clean) > 60) {
         toast("Введите название плейлиста (до 60 символов)");
@@ -2588,8 +2660,9 @@ void App::requestRenamePlaylist(int playlistIndex, const std::string& title) {
     LikeJob job;
     job.waveOp = 13;
     job.index = playlistIndex;
-    job.playlistUid = accountUid_;
+    job.playlistUid = pl.ownerUid.empty() ? accountUid_ : pl.ownerUid;
     job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
     job.playlistTitle = clean;
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
@@ -2606,18 +2679,42 @@ void App::requestDeletePlaylist(int playlistIndex) {
     }
     if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
     const Playlist& pl = accountPlaylists_[playlistIndex];
-    if (pl.kind <= 0) return;
+    if (pl.kind <= 0 || pl.liked) return;
     LikeJob job;
     job.waveOp = 14;
     job.index = playlistIndex;
-    job.playlistUid = accountUid_;
+    job.playlistUid = pl.ownerUid.empty() ? accountUid_ : pl.ownerUid;
     job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
     {
         std::lock_guard<std::mutex> lock(likeMutex_);
         likeJobs_.push_back(std::move(job));
     }
     likeCv_.notify_one();
     toast("Удаляю плейлист «" + pl.title + "»…");
+}
+
+void App::requestRemovePlaylistLike(int playlistIndex) {
+    if (likeToken_.empty() || accountUid_.empty()) {
+        toast("Нужно войти в аккаунт Яндекс Музыки");
+        return;
+    }
+    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
+    const Playlist& pl = accountPlaylists_[playlistIndex];
+    if (!pl.liked || pl.kind <= 0 || pl.ownerUid.empty()) return;
+    LikeJob job;
+    job.waveOp = 16;
+    job.index = playlistIndex;
+    job.playlistUid = accountUid_;
+    job.playlistOwnerUid = pl.ownerUid;
+    job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
+    {
+        std::lock_guard<std::mutex> lock(likeMutex_);
+        likeJobs_.push_back(std::move(job));
+    }
+    likeCv_.notify_one();
+    toast("Убираю лайк с плейлиста…");
 }
 
 void App::requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex) {
@@ -2628,7 +2725,7 @@ void App::requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex) 
     }
     if (playlistIndex < 0 || playlistIndex >= static_cast<int>(accountPlaylists_.size())) return;
     Playlist& pl = accountPlaylists_[playlistIndex];
-    if (pl.kind <= 0) return;
+    if (pl.kind <= 0 || pl.liked) return;
     const int count = static_cast<int>(pl.tracks.size());
     if (fromIndex < 0 || toIndex < 0 || fromIndex >= count || toIndex >= count ||
         fromIndex == toIndex) {
@@ -2646,8 +2743,9 @@ void App::requestPlaylistReorder(int playlistIndex, int fromIndex, int toIndex) 
     job.fromIndex = fromIndex;
     job.toIndex = toIndex;
     job.trackId = trackId;
-    job.playlistUid = accountUid_;
+    job.playlistUid = pl.ownerUid.empty() ? accountUid_ : pl.ownerUid;
     job.playlistKind = pl.kind;
+    job.playlistKey = playlistKey(pl);
     job.revision = pl.revision;
     playlistReorderBusy_ = true;
     pl.tracks.erase(pl.tracks.begin() + fromIndex);
@@ -3133,6 +3231,18 @@ void App::tick(double now, double dt) {
     stepMenuAnim(trackMenuAnim_, (trackMenuIndex_ >= 0 || newPlaylistOpen_) && !trackMenuClosing_,
                  15.f, 28.f);
     stepMenuAnim(volumeAnim_, volumeOpen_, 18.f, 24.f);
+    stepMenuAnim(expandedAnim_, expandedOpen_, 18.f, 24.f);
+    {
+        const bool overCover =
+            expandedOpen_ && expandedCoverRect_.w > 1.f && mouseX_ >= expandedCoverRect_.x &&
+            mouseX_ <= expandedCoverRect_.right() && mouseY_ >= expandedCoverRect_.y &&
+            mouseY_ <= expandedCoverRect_.bottom();
+        const float hk = std::min(1.f, static_cast<float>(dt_) * 18.f);
+        const float target = overCover ? 1.f : 0.f;
+        expandedControlsAnim_ += (target - expandedControlsAnim_) * hk;
+        if (target > 0.5f && expandedControlsAnim_ > 0.996f) expandedControlsAnim_ = 1.f;
+        if (target < 0.5f && expandedControlsAnim_ < 0.004f) expandedControlsAnim_ = 0.f;
+    }
     if (trackMenuClosing_ && trackMenuAnim_ <= 0.004f) {
         trackMenuClosing_ = false;
         trackMenuIndex_ = -1;
@@ -3146,7 +3256,7 @@ void App::tick(double now, double dt) {
         playlistMenuClosing_ = false;
         playlistMenuPage_ = -1;
         playlistMenuIndex_ = -1;
-        playlistMenuKind_ = 0;
+        playlistMenuKey_.clear();
         playlistMenuAnim_ = 0.f;
     }
     stepMenuAnim(addDialogAnim_, addDialogMode_ != 0 && !addDialogClosing_, 15.f, 24.f);
@@ -3159,7 +3269,7 @@ void App::tick(double now, double dt) {
     if (!contextMenuOpen_ && contextMenuKind_ != 0 && contextMenuAnim_ <= 0.004f) {
         contextMenuKind_ = 0;
         contextMenuIndex_ = -1;
-        contextMenuPlaylistKind_ = 0;
+        contextMenuPlaylistKey_.clear();
         contextMenuWaveId_ = 0;
         contextMenuAnim_ = 0.f;
     }
@@ -3287,11 +3397,16 @@ void App::tick(double now, double dt) {
         if (dur > 0.1) {
             progress_ += dt_;
             if (progress_ >= dur - 0.025) {
-                if (queueContext_ == 0 && waveSessionActive_ &&
-                    waveStarted_.erase(current_) > 0) {
-                    queueWaveFeedback("trackFinished", current_, dur, dur);
+                if (repeatTrack_) {
+                    progress_ = 0.0;
+                    audio_.startAt(0.0);
+                } else {
+                    if (queueContext_ == 0 && waveSessionActive_ &&
+                        waveStarted_.erase(current_) > 0) {
+                        queueWaveFeedback("trackFinished", current_, dur, dur);
+                    }
+                    nextTrack(true);
                 }
-                nextTrack(true);
             }
         }
     }
@@ -3432,17 +3547,15 @@ void App::tick(double now, double dt) {
             }
             if (outcome.waveOp == 5) {
                 if (outcome.index < 0) {
-                    int pi = -1;
-                    for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
-                        if (accountPlaylists_[i].kind == outcome.playlistKind) {
-                            pi = i;
-                            break;
-                        }
-                    }
+                    const int pi = accountPlaylistIndexForKey(outcome.playlistKey);
                     if (pi >= 0 && pi < static_cast<int>(playlistCoverPaths_.size())) {
                         if (outcome.ok) {
+                            const std::string owner =
+                                accountPlaylists_[pi].ownerUid.empty()
+                                    ? accountUid_
+                                    : accountPlaylists_[pi].ownerUid;
                             playlistCoverPaths_[pi] = livePlaylistCoverPath(
-                                baseDir_, accountUid_, outcome.playlistKind);
+                                baseDir_, owner, outcome.playlistKind);
                             playlistCoverTried_[pi] = 0;
                             playlistCoverLoaded_[pi] = 0;
                             if (pi < static_cast<int>(playlistCoverAttempts_.size())) {
@@ -3536,11 +3649,11 @@ void App::tick(double now, double dt) {
             }
             if (outcome.waveOp == 9) {
                 if (outcome.ok) {
-                    for (auto& pl : accountPlaylists_) {
-                        if (pl.kind == outcome.playlistKind) {
-                            pl.revision = outcome.revision;
-                            pl.trackCount += 1;
-                        }
+                    const int playlistIndex = accountPlaylistIndexForKey(outcome.playlistKey);
+                    if (playlistIndex >= 0) {
+                        Playlist& pl = accountPlaylists_[playlistIndex];
+                        pl.revision = outcome.revision;
+                        pl.trackCount += 1;
                     }
                     requestAccountLibrary();
                     if (screen_ == SCR_PLAYLIST && selectedPlaylist_ >= 0) {
@@ -3587,9 +3700,9 @@ void App::tick(double now, double dt) {
                 continue;
             }
             if (outcome.waveOp == 12) {
-                if (outcome.ok && outcome.index >= 0 &&
-                    outcome.index < static_cast<int>(accountPlaylists_.size())) {
-                    Playlist& pl = accountPlaylists_[outcome.index];
+                const int playlistIndex = accountPlaylistIndexForKey(outcome.playlistKey);
+                if (outcome.ok && playlistIndex >= 0) {
+                    Playlist& pl = accountPlaylists_[playlistIndex];
                     if (outcome.revision > 0) pl.revision = outcome.revision;
                     const auto it = std::find_if(
                         pl.tracks.begin(), pl.tracks.end(), [&](int ti) {
@@ -3598,24 +3711,24 @@ void App::tick(double now, double dt) {
                         });
                     if (it != pl.tracks.end()) pl.tracks.erase(it);
                     if (pl.trackCount > 0) pl.trackCount -= 1;
-                    if (screen_ == SCR_PLAYLIST && selectedPlaylist_ == outcome.index) {
-                        requestPlaylistTracks(outcome.index);
+                    if (screen_ == SCR_PLAYLIST && selectedPlaylist_ == playlistIndex) {
+                        requestPlaylistTracks(playlistIndex);
                     }
                     requestAccountLibrary();
                     toast("Трек удалён из плейлиста");
                 } else {
                     toast("Не удалось удалить трек из плейлиста");
-                    if (screen_ == SCR_PLAYLIST && selectedPlaylist_ == outcome.index) {
-                        requestPlaylistTracks(outcome.index);
+                    if (screen_ == SCR_PLAYLIST && selectedPlaylist_ == playlistIndex) {
+                        requestPlaylistTracks(playlistIndex);
                     }
                 }
                 continue;
             }
             if (outcome.waveOp == 13) {
                 if (outcome.ok) {
-                    if (outcome.index >= 0 &&
-                        outcome.index < static_cast<int>(accountPlaylists_.size())) {
-                        accountPlaylists_[outcome.index].title = outcome.playlistTitle;
+                    const int playlistIndex = accountPlaylistIndexForKey(outcome.playlistKey);
+                    if (playlistIndex >= 0) {
+                        accountPlaylists_[playlistIndex].title = outcome.playlistTitle;
                     }
                     requestAccountLibrary();
                     toast("Плейлист переименован");
@@ -3628,7 +3741,7 @@ void App::tick(double now, double dt) {
                 if (outcome.ok) {
                     closePlaylistMenu();
                     if (screen_ == SCR_PLAYLIST) goScreen(SCR_COLLECTION);
-                    beginRemoval(1, outcome.playlistKind);
+                    beginPlaylistRemoval(outcome.playlistKey);
                     requestAccountLibrary();
                     toast("Плейлист удалён");
                 } else {
@@ -3638,13 +3751,7 @@ void App::tick(double now, double dt) {
             }
             if (outcome.waveOp == 15) {
                 playlistReorderBusy_ = false;
-                int playlistIndex = -1;
-                for (int i = 0; i < static_cast<int>(accountPlaylists_.size()); ++i) {
-                    if (accountPlaylists_[i].kind == outcome.playlistKind) {
-                        playlistIndex = i;
-                        break;
-                    }
-                }
+                const int playlistIndex = accountPlaylistIndexForKey(outcome.playlistKey);
                 if (outcome.ok) {
                     if (playlistIndex >= 0 && outcome.revision > 0) {
                         accountPlaylists_[playlistIndex].revision = outcome.revision;
@@ -3663,6 +3770,17 @@ void App::tick(double now, double dt) {
                     toast("Не удалось изменить порядок треков");
                 }
                 requestAccountLibrary();
+                continue;
+            }
+            if (outcome.waveOp == 16) {
+                if (outcome.ok) {
+                    const int playlistIndex = accountPlaylistIndexForKey(outcome.playlistKey);
+                    if (playlistIndex >= 0) removeAccountPlaylistLocal(playlistIndex);
+                    requestAccountLibrary();
+                    toast("Лайк убран");
+                } else {
+                    toast("Не удалось убрать лайк");
+                }
                 continue;
             }
             if (outcome.waveOp == 3) continue;
@@ -4072,7 +4190,7 @@ void App::goScreen(Screen screen) {
     playlistName_.clear();
     playlistMenuPage_ = -1;
     playlistMenuIndex_ = -1;
-    playlistMenuKind_ = 0;
+    playlistMenuKey_.clear();
     playlistMenuClosing_ = false;
     playlistMenuAnim_ = 0.f;
     addDialogMode_ = 0;
@@ -4081,7 +4199,7 @@ void App::goScreen(Screen screen) {
     contextMenuOpen_ = false;
     contextMenuKind_ = 0;
     contextMenuIndex_ = -1;
-    contextMenuPlaylistKind_ = 0;
+    contextMenuPlaylistKey_.clear();
     contextMenuWaveId_ = 0;
     contextMenuAnim_ = 0.f;
     waveRenameOpen_ = false;
@@ -4090,7 +4208,7 @@ void App::goScreen(Screen screen) {
     waveRenameAnim_ = 0.f;
     waveRenameText_.clear();
     pendingPinnedPlaylistPlay_ = false;
-    pendingPinnedPlaylistKind_ = 0;
+    pendingPinnedPlaylistKey_.clear();
     if (screen == SCR_WAVE) {
         coverSwapAt_ = now_;
         titlePulseAt_ = now_;
@@ -4251,6 +4369,20 @@ void App::toggleVolumePopover() {
     likedMenuOpen_ = false;
 }
 
+void App::openExpandedPlayer() {
+    if (expandedOpen_) return;
+    expandedOpen_ = true;
+    expandedAnim_ = 0.f;
+    expandedControlsAnim_ = 0.f;
+    volumeOpen_ = false;
+    likedMenuOpen_ = false;
+    searchFocused_ = false;
+}
+
+void App::closeExpandedPlayer() {
+    if (expandedOpen_) expandedOpen_ = false;
+}
+
 void App::setVolume(float value) {
     volume_ = clampf(value, 0.f, 1.f);
     audio_.setVolume(volume_);
@@ -4258,12 +4390,13 @@ void App::setVolume(float value) {
 
 void App::updateSliderFromMouse(int id, float x) {
     const float fx = static_cast<float>(x);
-    if (id == RID_SEEK_HERO || id == RID_MINI_SEEK) {
-        const Rect* r = nullptr;
-        const Region* reg = findRegion(id);
-        if (reg) r = &reg->rect;
-        else if (id == RID_SEEK_HERO) r = &heroSeekRect_;
-        else r = &miniSeekRect_;
+        if (id == RID_SEEK_HERO || id == RID_MINI_SEEK || id == RID_EXPANDED_SEEK) {
+            const Rect* r = nullptr;
+            const Region* reg = findRegion(id);
+            if (reg) r = &reg->rect;
+            else if (id == RID_SEEK_HERO) r = &heroSeekRect_;
+            else if (id == RID_MINI_SEEK) r = &miniSeekRect_;
+            else r = &expandedSeekRect_;
         if (!r || r->w <= 1.f) return;
         const double frac = std::clamp((fx - r->x) / r->w, 0.f, 1.f);
         const double dur = (audioState_ == AUDIO_READY && audioTrack_ == current_ &&
@@ -4306,9 +4439,9 @@ void App::invoke(int id) {
         playPinnedLiked();
         return;
     }
-    auto contextPlaylistIndex = [&]() {
-        if (contextMenuKind_ != 1 || contextMenuPlaylistKind_ <= 0) return -1;
-        return accountPlaylistIndexForKind(contextMenuPlaylistKind_);
+        auto contextPlaylistIndex = [&]() {
+            if (contextMenuKind_ != 1 || contextMenuPlaylistKey_.empty()) return -1;
+            return accountPlaylistIndexForKey(contextMenuPlaylistKey_);
     };
     auto contextWaveIndex = [&]() {
         if (contextMenuKind_ != 2 || contextMenuWaveId_ <= 0) return -1;
@@ -4409,7 +4542,7 @@ void App::invoke(int id) {
         searchFocused_ = false;
         return;
     }
-    if (id >= RID_OPEN_PLAYLIST_BASE && id < RID_OPEN_PLAYLIST_BASE + 50) {
+    if (id >= RID_OPEN_PLAYLIST_BASE && id < RID_OPEN_PLAYLIST_BASE + kMaxAccountPlaylists) {
         const int index = id - RID_OPEN_PLAYLIST_BASE;
         if (index >= 0 && index < static_cast<int>(playlistsNow().size())) {
             openPlaylist(index);
@@ -4536,7 +4669,7 @@ void App::invoke(int id) {
                 selectedPlaylist_ < static_cast<int>(accountPlaylists_.size()) &&
                 accountPlaylists_[selectedPlaylist_].kind > 0) {
                 playlistMenuIndex_ = selectedPlaylist_;
-                playlistMenuKind_ = accountPlaylists_[selectedPlaylist_].kind;
+                playlistMenuKey_ = playlistKey(accountPlaylists_[selectedPlaylist_]);
                 playlistMenuPage_ = 0;
                 playlistMenuAnim_ = 0.f;
                 playlistMenuClosing_ = false;
@@ -4553,7 +4686,8 @@ void App::invoke(int id) {
             break;
         case RID_PLAYLIST_MENU_RENAME:
             if (playlistMenuPage_ == 0 && playlistMenuIndex_ >= 0 &&
-                playlistMenuIndex_ < static_cast<int>(accountPlaylists_.size())) {
+                playlistMenuIndex_ < static_cast<int>(accountPlaylists_.size()) &&
+                !accountPlaylists_[playlistMenuIndex_].liked) {
                 playlistRename_ = accountPlaylists_[playlistMenuIndex_].title;
                 playlistMenuPage_ = 1;
             }
@@ -4577,8 +4711,10 @@ void App::invoke(int id) {
             if (playlistMenuPage_ == 2 && playlistMenuIndex_ >= 0 &&
                 playlistMenuIndex_ < static_cast<int>(accountPlaylists_.size())) {
                 const int index = playlistMenuIndex_;
+                const bool unlike = accountPlaylists_[index].liked;
                 closePlaylistMenu();
-                requestDeletePlaylist(index);
+                if (unlike) requestRemovePlaylistLike(index);
+                else requestDeletePlaylist(index);
             }
             break;
         case RID_CONTEXT_CLOSE:
@@ -4607,9 +4743,10 @@ void App::invoke(int id) {
                 const int index = contextPlaylistIndex();
                 dismissContextMenu();
                 if (index < 0) break;
+                if (accountPlaylists_[index].liked) break;
                 playlistRename_ = accountPlaylists_[index].title;
                 playlistMenuIndex_ = index;
-                playlistMenuKind_ = contextMenuPlaylistKind_;
+                playlistMenuKey_ = contextMenuPlaylistKey_;
                 playlistMenuPage_ = 1;
                 playlistMenuAnim_ = 0.f;
                 playlistMenuClosing_ = false;
@@ -4626,14 +4763,14 @@ void App::invoke(int id) {
                 dismissContextMenu();
                 if (index < 0) break;
                 playlistMenuIndex_ = index;
-                playlistMenuKind_ = contextMenuPlaylistKind_;
+                playlistMenuKey_ = contextMenuPlaylistKey_;
                 playlistMenuPage_ = 2;
                 playlistMenuAnim_ = 0.f;
                 playlistMenuClosing_ = false;
             } else if (contextMenuKind_ == 2) {
                 const int index = contextWaveIndex();
                 dismissContextMenu();
-                if (index >= 0) beginRemoval(0, wavePresets_[index].id);
+                if (index >= 0) beginWaveRemoval(wavePresets_[index].id);
                 else toast("Волна не найдена");
             }
             break;
@@ -4748,8 +4885,37 @@ void App::invoke(int id) {
                 likedMenuOpen_ = false;
             }
             break;
-            case RID_WAVE_COVER:
-                break;
+        case RID_WAVE_COVER:
+        case RID_MINI_COVER:
+            openExpandedPlayer();
+            break;
+        case RID_MINI_MORE:
+            openTrackMenu(current_);
+            break;
+        case RID_EXPANDED_BLOCK:
+            break;
+        case RID_EXPANDED_CLOSE:
+            closeExpandedPlayer();
+            break;
+        case RID_EXPANDED_PLAY:
+            togglePlay();
+            break;
+        case RID_EXPANDED_PREV:
+            prevTrack();
+            break;
+        case RID_EXPANDED_NEXT:
+            nextTrack(false);
+            break;
+        case RID_EXPANDED_REPEAT:
+            repeatTrack_ = !repeatTrack_;
+            toast(repeatTrack_ ? "Повтор трека включён" : "Повтор трека выключен");
+            break;
+        case RID_EXPANDED_MORE:
+            openTrackMenu(current_);
+            break;
+        case RID_EXPANDED_LIKE:
+            toggleLike(current_);
+            break;
         case RID_SETTINGS_CLOSE:
         case RID_SETTINGS_BACKDROP: settingsOpen_ = false; break;
         case RID_SETTINGS_REFRESH: refreshWave(); break;
@@ -4832,7 +4998,8 @@ void App::contextMenuAt(int x, int y) {
             if (screen_ == SCR_WAVE) openTrackMenu(current_);
             return;
         }
-        if (id >= RID_OPEN_PLAYLIST_BASE && id < RID_OPEN_PLAYLIST_BASE + 50) {
+        if (id >= RID_OPEN_PLAYLIST_BASE &&
+            id < RID_OPEN_PLAYLIST_BASE + kMaxAccountPlaylists) {
         const int i = id - RID_OPEN_PLAYLIST_BASE;
         if (accountLibraryLoaded_ && i >= 0 && i < static_cast<int>(accountPlaylists_.size()) &&
             accountPlaylists_[i].kind > 0) {
@@ -4852,8 +5019,8 @@ void App::contextMenuAt(int x, int y) {
     if (kind == 0 || index < 0) return;
     contextMenuKind_ = kind;
     contextMenuIndex_ = index;
-    contextMenuPlaylistKind_ =
-        kind == 1 ? accountPlaylists_[index].kind : 0;
+    contextMenuPlaylistKey_ =
+        kind == 1 ? playlistKey(accountPlaylists_[index]) : std::string();
     contextMenuWaveId_ = kind == 2 ? wavePresets_[index].id : 0;
     contextMenuX_ = static_cast<float>(x);
     contextMenuY_ = static_cast<float>(y);
@@ -4961,6 +5128,7 @@ void App::mouseMove(int x, int y) {
     }
     if (drag_ == DRAG_SEEK_HERO) updateSliderFromMouse(RID_SEEK_HERO, static_cast<float>(x));
     else if (drag_ == DRAG_SEEK_MINI) updateSliderFromMouse(RID_MINI_SEEK, static_cast<float>(x));
+    else if (drag_ == DRAG_SEEK_EXPANDED) updateSliderFromMouse(RID_EXPANDED_SEEK, static_cast<float>(x));
     else if (drag_ == DRAG_VOLUME) updateVolumeFromMouse(static_cast<float>(y));
     else if (drag_ == DRAG_SETTINGS_BRIGHTNESS) updateBrightnessFromMouse(static_cast<float>(x));
 }
@@ -4994,7 +5162,7 @@ void App::mouseDown(int x, int y) {
             selectedPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
             const Playlist& playlist = accountPlaylists_[selectedPlaylist_];
             const int fromIndex = id - RID_TRACK_DRAG_BASE;
-            if (playlist.kind > 0 && fromIndex >= 0 &&
+            if (playlist.kind > 0 && !playlist.liked && fromIndex >= 0 &&
                 fromIndex < static_cast<int>(playlist.tracks.size())) {
                 trackDragPlaylist_ = selectedPlaylist_;
                 trackDragFrom_ = fromIndex;
@@ -5011,7 +5179,7 @@ void App::mouseDown(int x, int y) {
         selectedPlaylist_ >= 0 &&
         selectedPlaylist_ < static_cast<int>(accountPlaylists_.size())) {
         const Playlist& playlist = accountPlaylists_[selectedPlaylist_];
-        if (playlist.kind > 0) {
+        if (playlist.kind > 0 && !playlist.liked) {
             const float rowsTop = lastListTop_ - scrollY();
             const int pos = static_cast<int>(
                 std::floor((static_cast<float>(y) - rowsTop) / 58.f));
@@ -5049,6 +5217,12 @@ void App::mouseDown(int x, int y) {
     }
     if (id == RID_MINI_SEEK) {
         drag_ = DRAG_SEEK_MINI;
+        pressedId_ = 0;
+        updateSliderFromMouse(id, static_cast<float>(x));
+        return;
+    }
+    if (id == RID_EXPANDED_SEEK) {
+        drag_ = DRAG_SEEK_EXPANDED;
         pressedId_ = 0;
         updateSliderFromMouse(id, static_cast<float>(x));
         return;
@@ -5103,7 +5277,7 @@ void App::mouseUp(int x, int y) {
         pinDragReordered_ = false;
         pinDragKey_.clear();
     }
-    if (drag_ == DRAG_SEEK_HERO || drag_ == DRAG_SEEK_MINI) {
+    if (drag_ == DRAG_SEEK_HERO || drag_ == DRAG_SEEK_MINI || drag_ == DRAG_SEEK_EXPANDED) {
         const double target = seekPreview_ >= 0.0 ? seekPreview_ : progress_;
         drag_ = DRAG_NONE;
         pressedId_ = 0;
@@ -5330,6 +5504,7 @@ void App::keyDown(int vk) {
         if (settingsOpen_ || settingsAnim_ > 0.01f) settingsOpen_ = false;
         else if (likedMenuOpen_) likedMenuOpen_ = false;
         else if (volumeOpen_) volumeOpen_ = false;
+        else if (expandedOpen_) closeExpandedPlayer();
         else if (searchFocused_) searchFocused_ = false;
         else if (!waveQuery_.empty()) {
             waveQuery_.clear();
@@ -5465,8 +5640,26 @@ void App::selfTest(std::string& out) {
     check(idsOk, "tracks carry real Yandex Music ids and metadata");
     check(std::all_of(liked_.begin(), liked_.end(), [](uint8_t value) { return value == 0; }),
           "no favorites before account login");
-    check(accountPlaylists_.empty() && accountLikedOrder_.empty(),
-          "account library starts empty");
+        check(accountPlaylists_.empty() && accountLikedOrder_.empty(),
+              "account library starts empty");
+        {
+            Playlist own;
+            own.kind = 7;
+            Playlist liked;
+            liked.kind = 2467;
+            liked.ownerUid = "103372440";
+            liked.liked = true;
+            check(playlistKey(own) == "7" && playlistKey(liked) == "103372440:2467",
+                  "playlist identity includes the owner for liked playlists");
+            int kind = 0;
+            check(parsePlaylistPinKey("1001", kind) && kind == 1001 &&
+                      parsePlaylistPinKey("103372440:2467", kind) && kind == 2467,
+                  "playlist pin keys keep legacy own pins and accept liked pins");
+            check(!parsePlaylistPinKey("103372440:", kind) &&
+                      !parsePlaylistPinKey(":2467", kind) &&
+                      !parsePlaylistPinKey("103372440:2467:1", kind),
+                  "malformed liked playlist pin keys are rejected");
+        }
     check(formatTime(154) == "02:34" && formatTime(61) == "01:01", "time formatting");
     check(compareVersions("v0.3.1", "0.3.1-beta.1") > 0 &&
               compareVersions("v0.3", "0.3.1-beta.1") < 0 &&
@@ -5507,6 +5700,7 @@ void App::selfTest(std::string& out) {
 
 int App::preferredFps() const {
     if (introActive_) return 120;
+    if (expandedOpen_ || expandedAnim_ > 0.004f) return 120;
     if (screen_ != SCR_WAVE) return 120;
     return (now_ - lastWaveFastAt_) < 0.30 ? 120 : 60;
 }

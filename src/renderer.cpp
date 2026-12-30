@@ -667,6 +667,11 @@ bool Renderer::hasCoverImage(int slot) const {
     return slot >= 0 && slot < kCoverSlots && coverSrv_[slot] != nullptr;
 }
 
+Col Renderer::coverAverageColor(int slot) const {
+    if (slot < 0 || slot >= kCoverSlots) return Col{};
+    return coverAverage_[slot];
+}
+
 bool Renderer::popEvictedCoverSlot(int& slot) {
     if (evictedCoverSlots_.empty()) return false;
     slot = evictedCoverSlots_.back();
@@ -740,6 +745,25 @@ bool Renderer::loadCoverImage(int slot, const std::string& path, int maxDim) {
         }
     }
     const unsigned char* upload = scaled.empty() ? pixels : scaled.data();
+    {
+        double sr = 0.0, sg = 0.0, sb = 0.0, sw = 0.0;
+        const int step = std::max(1, std::min(tw, th) / 32);
+        for (int y = 0; y < th; y += step) {
+            for (int x = 0; x < tw; x += step) {
+                const unsigned char* px = upload + (static_cast<size_t>(y) * tw + x) * 4;
+                const double a = px[3] / 255.0;
+                sr += px[0] * a;
+                sg += px[1] * a;
+                sb += px[2] * a;
+                sw += a;
+            }
+        }
+        if (sw > 0.0) {
+            coverAverage_[slot] =
+                Col{static_cast<float>(sr / sw / 255.0), static_cast<float>(sg / sw / 255.0),
+                    static_cast<float>(sb / sw / 255.0), 1.f};
+        }
+    }
     D3D11_TEXTURE2D_DESC td{};
     td.Width = static_cast<UINT>(tw);
     td.Height = static_cast<UINT>(th);

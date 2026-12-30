@@ -62,6 +62,8 @@ struct Playlist {
     std::vector<int> tracks;
     int trackCount = 0;
     long long revision = 0;
+    std::string ownerUid;
+    bool liked = false;
 };
 
 struct LikedFilter {

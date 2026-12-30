@@ -51,6 +51,7 @@ public:
     void artOrb(int layer, Rect rect, int moodIndex, double time, float alpha = 1.f);
     bool loadCoverImage(int slot, const std::string& path, int maxDim = 256);
     bool hasCoverImage(int slot) const;
+    Col coverAverageColor(int slot) const;
     bool popEvictedCoverSlot(int& slot);
     void addImage(int layer, Rect rect, int slot, float radius, float reveal = 1.f,
                   float alpha = 1.f);
@@ -171,6 +172,7 @@ private:
     static constexpr int kCoverCacheLimit = 64;
     void touchCoverSlot(int slot);
     ID3D11ShaderResourceView* coverSrv_[kCoverSlots]{};
+    Col coverAverage_[kCoverSlots]{};
     std::vector<int> coverLru_;
     std::vector<int> evictedCoverSlots_;
     Layer layers_[kLayers];
