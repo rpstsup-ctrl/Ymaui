@@ -1,11 +1,15 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 
+rem Usage: Install.bat [tag] [install_dir] [nolaunch] [noshortcut] [shortcut_name]
+
 set "REPO=rpstsup-ctrl/Ymaui"
 set "TAG=%~1"
 set "INSTALL_DIR=%~2"
 set "NO_LAUNCH=%~3"
 set "NO_SHORTCUT=%~4"
+set "SHORTCUT_NAME=%~5"
+if not defined SHORTCUT_NAME set "SHORTCUT_NAME=Ymaui"
 set "CURL=%SystemRoot%\System32\curl.exe"
 set "TAR=%SystemRoot%\System32\tar.exe"
 set "RESULT=1"
@@ -112,7 +116,7 @@ if errorlevel 1 (
 )
 
 if /i "!NO_SHORTCUT!"=="noshortcut" goto :after_shortcut
-set "LNK=!APPDATA!\Microsoft\Windows\Start Menu\Programs\Ymaui.lnk"
+set "LNK=!APPDATA!\Microsoft\Windows\Start Menu\Programs\!SHORTCUT_NAME!.lnk"
 set "EXE=!INSTALL_DIR!\Ymaui.exe"
 if not exist "!APPDATA!\Microsoft\Windows\Start Menu\Programs" mkdir "!APPDATA!\Microsoft\Windows\Start Menu\Programs" >nul 2>nul
 set "YMAUI_LNK=!LNK!"

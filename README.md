@@ -11,6 +11,11 @@
 
 Репозиторий: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
+> **Статус:** `0.3.2-beta.2` — предварительная сборка
+> ([prerelease](https://github.com/rpstsup-ctrl/Ymaui/releases/tag/v0.3.2-beta.2)).
+> Стабильный релиз — `0.3.1`; обычный `Install.bat` и автообновление предлагают только
+> стабильные версии.
+
 <p align="center">
   <a href="https://github.com/rpstsup-ctrl/Ymaui/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rpstsup-ctrl/Ymaui?style=flat-square&amp;color=ffe500&amp;label=release"></a>
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&amp;logo=windows&amp;logoColor=white">
@@ -30,21 +35,35 @@
 Откройте «Командную строку» (`cmd`) и вставьте одну команду:
 
 ```bat
-curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=2" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
+curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=3" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
 ```
 
-`Install.bat` сам найдёт последний релиз, скачает архив и файл SHA-256, сверит
+`Install.bat` сам найдёт последний стабильный релиз, скачает архив и файл SHA-256, сверит
 контрольную сумму, установит Ymaui в `%LOCALAPPDATA%\Programs\Ymaui` без прав
 администратора, создаст ярлык **Ymaui** в меню «Пуск» и запустит приложение. Нужны
 Windows 10 1803 или новее и доступ в интернет. Перед установкой закройте уже запущенный
 Ymaui.
 
-Команда не меняется от версии к версии: установщик всегда берёт последний релиз.
+Команда не меняется от версии к версии: установщик всегда берёт последний стабильный
+релиз.
 Исходник установщика лежит в корне репозитория — [Install.bat](Install.bat).
+
+### Предварительная сборка 0.3.2-beta.2
+
+Сборка ставится отдельно от 0.3.1, в свою папку. Закройте запущенный Ymaui и выполните:
+
+```bat
+curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=3" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat" v0.3.2-beta.2 "%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2" "" "" "Ymaui 0.3.2-beta.2"
+```
+
+Установщик скачает архив в `%TEMP%`, сверит SHA-256, установит приложение в
+`%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2` и создаст отдельный ярлык
+«Ymaui 0.3.2-beta.2» в меню «Пуск». Папка `Downloads` не используется. Автообновление
+на предварительные сборки не предлагается; стабильная 0.3.1 остаётся отдельно.
 
 ### Вручную из архива
 
-1. Скачайте последний `Ymaui-*-win64.zip` из [Releases](https://github.com/rpstsup-ctrl/Ymaui/releases).
+1. Скачайте нужный `Ymaui-*-win64.zip` из [Releases](https://github.com/rpstsup-ctrl/Ymaui/releases).
 2. Полностью распакуйте архив.
 3. Запустите `Ymaui.exe`.
 
@@ -152,7 +171,8 @@ Microsoft; сертификат в репозиторий не входит.
   очистка поиска крестиком — плавным исчезновением текста, крестика и результатов.
   Окно входа плавно появляется и закрывается, в том числе после «Сменить токен» и
   «Отмена».
-- **Обновления:** при запуске приложение проверяет последний релиз GitHub. Если он
+- **Обновления:** при запуске приложение проверяет последний стабильный релиз GitHub
+  (предварительные сборки не предлагаются). Если он
   новее установленной версии, в правом нижнем углу появляется кнопка «Обновить»:
   архив скачивается, сверяется по SHA-256 из релиза, файлы заменяются и приложение
   перезапускается уже в новой версии. В общих настройках показана текущая версия,
@@ -258,7 +278,7 @@ assets/fonts/        шрифты интерфейса (сторонние, см
 assets/icons/        иконки, app.png/app.ico и надпись Ymaui
 assets/covers/       только стандартная обложка «Мне нравится» (liked.jpg)
 src/Ymaui.rc         ресурсы exe: иконка приложения и версия 0.3.2-beta.2
-Install.bat          установщик: последний релиз, SHA-256, ярлык в меню «Пуск»
+Install.bat          установщик: релиз, SHA-256, ярлык в меню «Пуск»
 build.ps1            сборка, упаковка и версия
 README.md            этот файл
 *.en.md              английские версии документации

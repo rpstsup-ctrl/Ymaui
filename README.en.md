@@ -11,6 +11,11 @@ and is not an official client.
 
 Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
+> **Status:** `0.3.2-beta.2` is a pre-release
+> ([prerelease](https://github.com/rpstsup-ctrl/Ymaui/releases/tag/v0.3.2-beta.2)).
+> The stable release is `0.3.1`; the regular `Install.bat` and auto-update offer stable
+> versions only.
+
 <p align="center">
   <a href="https://github.com/rpstsup-ctrl/Ymaui/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rpstsup-ctrl/Ymaui?style=flat-square&amp;color=ffe500&amp;label=release"></a>
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&amp;logo=windows&amp;logoColor=white">
@@ -30,22 +35,36 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 Open Command Prompt (`cmd`) and paste one command:
 
 ```bat
-curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=2" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
+curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=3" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat"
 ```
 
-`Install.bat` finds the latest release itself, downloads the archive and the SHA-256
-file, verifies the checksum, installs Ymaui to `%LOCALAPPDATA%\Programs\Ymaui` without
-administrator rights, creates a **Ymaui** shortcut in the Start menu, and launches the
-app. Windows 10 1803 or later and an internet connection are required. Close any
-running Ymaui before installing.
+`Install.bat` finds the latest stable release itself, downloads the archive and the
+SHA-256 file, verifies the checksum, installs Ymaui to `%LOCALAPPDATA%\Programs\Ymaui`
+without administrator rights, creates a **Ymaui** shortcut in the Start menu, and
+launches the app. Windows 10 1803 or later and an internet connection are required.
+Close any running Ymaui before installing.
 
 The command stays the same from version to version: the installer always fetches the
-latest release. The installer source is in the repository root:
+latest stable release. The installer source is in the repository root:
 [Install.bat](Install.bat).
+
+### Pre-release 0.3.2-beta.2
+
+This build installs separately from 0.3.1, into its own folder. Close the running Ymaui
+and run:
+
+```bat
+curl.exe -fsSL --ssl-no-revoke "https://raw.githubusercontent.com/rpstsup-ctrl/Ymaui/main/Install.bat?v=3" -o "%TEMP%\Ymaui-Install.bat" && "%TEMP%\Ymaui-Install.bat" v0.3.2-beta.2 "%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2" "" "" "Ymaui 0.3.2-beta.2"
+```
+
+The installer downloads the archive to `%TEMP%`, verifies its SHA-256, installs the app
+to `%LOCALAPPDATA%\Programs\Ymaui-0.3.2-beta.2`, and creates a separate
+"Ymaui 0.3.2-beta.2" shortcut in the Start menu. The `Downloads` folder is not used.
+Pre-releases are not offered by auto-update; stable 0.3.1 remains separate.
 
 ### Manual install from the archive
 
-1. Download the latest `Ymaui-*-win64.zip` from
+1. Download the required `Ymaui-*-win64.zip` from
    [Releases](https://github.com/rpstsup-ctrl/Ymaui/releases).
 2. Extract the archive completely.
 3. Run `Ymaui.exe`.
@@ -154,7 +173,8 @@ with Microsoft; the certificate is not included in the repository.
   "Collection" to "My Wave" comes with a smooth screen reveal, and clearing the search
   with the × fades out the text, the ×, and the results. The sign-in window appears
   and closes smoothly, including after "Change token" and "Cancel".
-- **Updates:** on launch the app checks the latest GitHub release. If it is newer than
+- **Updates:** on launch the app checks the latest stable GitHub release (pre-releases
+  are not offered). If it is newer than
   the installed version, an "Update" button appears in the bottom-right corner: the
   archive is downloaded, verified against the SHA-256 from the release, the files are
   replaced, and the app restarts in the new version. The general settings show the
@@ -265,7 +285,7 @@ assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
 src/Ymaui.rc         exe resources: app icon and version 0.3.2-beta.2
-Install.bat          installer: latest release, SHA-256, Start menu shortcut
+Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file

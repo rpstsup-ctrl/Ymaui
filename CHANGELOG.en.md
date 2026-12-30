@@ -5,7 +5,7 @@
 ## 0.3.2-beta.2 — compact tray menu and minimize fix
 
 A test build. The stable 0.3.1 release remains available separately; install this version
-manually from the archive.
+separately via `Install.bat` or manually from the archive.
 
 ### Fixed
 
@@ -18,6 +18,8 @@ manually from the archive.
 
 - The tray menu is now a compact gray 148×104 block: three small white icons (previous,
   play/pause, next) at the top and the "Open" and "Exit" text rows below.
+- `Install.bat` accepts an optional shortcut name (fifth argument). This lets you install
+  the pre-release into a separate folder without replacing 0.3.1 or its shortcut.
 - Version `0.3.2-beta.2` in the window title, tray tooltip, settings, and exe properties.
 - The rest of the app interface is unchanged; the rendering engine remains Direct3D 11.
 
