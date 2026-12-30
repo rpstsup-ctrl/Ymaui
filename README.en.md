@@ -80,21 +80,6 @@ with Microsoft; the certificate is not included in the repository.
   <img src="docs/screenshots/my-wave-source-03.webp" width="80%" alt="My Wave: source “Liked”">
 </p>
 
-<details>
-<summary>More screenshots</summary>
-
-<p align="center">
-  <img src="docs/screenshots/wave-settings-03.webp" width="70%" alt="Wave settings">
-</p>
-<p align="center">
-  <img src="docs/screenshots/settings-03.webp" width="34%" alt="Settings">
-</p>
-<p align="center">
-  <img src="docs/screenshots/track-menu-03.webp" width="70%" alt="Track menu">
-</p>
-
-</details>
-
 ## Features
 
 - **Yandex Music account sign-in:** sign-in with a code in the browser (the code can be

@@ -78,21 +78,6 @@ Microsoft; сертификат в репозиторий не входит.
   <img src="docs/screenshots/my-wave-source-03.webp" width="80%" alt="Моя волна: источник «Мне нравится»">
 </p>
 
-<details>
-<summary>Дополнительные скриншоты</summary>
-
-<p align="center">
-  <img src="docs/screenshots/wave-settings-03.webp" width="70%" alt="Настройки волны">
-</p>
-<p align="center">
-  <img src="docs/screenshots/settings-03.webp" width="34%" alt="Настройки">
-</p>
-<p align="center">
-  <img src="docs/screenshots/track-menu-03.webp" width="70%" alt="Меню трека">
-</p>
-
-</details>
-
 ## Возможности
 
 - **Вход в аккаунт Яндекс Музыки:** вход по коду в браузере (код можно скопировать
