@@ -23,6 +23,8 @@
   slider from 0 to 100 (default 100). It changes the brightness of the whole app
   interface, not the Windows monitor; the value is saved between launches. Zero gives
   the minimum visible brightness, roughly the previous 5%.
+- The current track menu on My Wave now opens by right-clicking the large cover; a left
+  click on the cover no longer opens the menu.
 - Version `0.3.3` in the window title, tray tooltip, settings, and exe properties.
 - The rendering engine remains Direct3D 11; the rest of the interface is unchanged.
 

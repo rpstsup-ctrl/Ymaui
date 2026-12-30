@@ -141,8 +141,8 @@ with Microsoft; the certificate is not included in the repository.
   and a custom order is saved. Clicking a pinned playlist or "Liked" plays the tracks
   in order without opening the page; clicking a wave preset starts a wave with its
   settings.
-- **Track menu** opens with the "…" button in lists and by clicking the large cover of
-  the current track on the wave: add to playlist, create a playlist with this track,
+- **Track menu** opens with the "…" button in lists and by right-clicking the large cover
+  of the current track on the wave: add to playlist, create a playlist with this track,
   "My Wave by track", "Dislike". On the playlist page there is also "Remove from
   playlist". A like is set with a heart.
 - **Appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and

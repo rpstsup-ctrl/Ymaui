@@ -4747,9 +4747,8 @@ void App::invoke(int id) {
                 likedMenuOpen_ = false;
             }
             break;
-        case RID_WAVE_COVER:
-            if (screen_ == SCR_WAVE) openTrackMenu(current_);
-            break;
+            case RID_WAVE_COVER:
+                break;
         case RID_SETTINGS_CLOSE:
         case RID_SETTINGS_BACKDROP: settingsOpen_ = false; break;
         case RID_SETTINGS_REFRESH: refreshWave(); break;
@@ -4811,6 +4810,8 @@ void App::invoke(int id) {
 }
 
 void App::contextMenuAt(int x, int y) {
+    mouseX_ = x;
+    mouseY_ = y;
     if (authOverlay_) return;
     if (contextMenuOpen_) {
         dismissContextMenu();
@@ -4823,10 +4824,14 @@ void App::contextMenuAt(int x, int y) {
     }
     const int idx = hitIndex(static_cast<float>(x), static_cast<float>(y));
     if (idx < 0) return;
-    int kind = 0;
-    int index = -1;
-    const int id = regions_[idx].id;
-    if (id >= RID_OPEN_PLAYLIST_BASE && id < RID_OPEN_PLAYLIST_BASE + 50) {
+        int kind = 0;
+        int index = -1;
+        const int id = regions_[idx].id;
+        if (id == RID_WAVE_COVER) {
+            if (screen_ == SCR_WAVE) openTrackMenu(current_);
+            return;
+        }
+        if (id >= RID_OPEN_PLAYLIST_BASE && id < RID_OPEN_PLAYLIST_BASE + 50) {
         const int i = id - RID_OPEN_PLAYLIST_BASE;
         if (accountLibraryLoaded_ && i >= 0 && i < static_cast<int>(accountPlaylists_.size()) &&
             accountPlaylists_[i].kind > 0) {
