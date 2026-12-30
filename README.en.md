@@ -20,6 +20,8 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
+Measurements were taken at idle.
+
 | | Ymaui 0.3.2 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
