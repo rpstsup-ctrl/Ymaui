@@ -2,6 +2,25 @@
 
 # Changelog
 
+## 0.3.2-beta.2 — compact tray menu and minimize fix
+
+A test build. The stable 0.3.1 release remains available separately; install this version
+manually from the archive.
+
+### Fixed
+
+- The window close button hides Ymaui in the tray, and a normal minimize sends the
+  window to the taskbar again.
+- If Windows rejects the tray icon, closing asks whether to close the application
+  instead of exiting silently. Icon creation is retried up to three times.
+
+### Changed
+
+- The tray menu is now a compact gray 148×104 block: three small white icons (previous,
+  play/pause, next) at the top and the "Open" and "Exit" text rows below.
+- Version `0.3.2-beta.2` in the window title, tray tooltip, settings, and exe properties.
+- The rest of the app interface is unchanged; the rendering engine remains Direct3D 11.
+
 ## 0.3.2-beta.1 — non-ASCII paths, cover cache, fixes, and smaller size
 
 A test build. The stable 0.3.1 release remains available separately; install this version

@@ -462,7 +462,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.3.2-beta.1";
+    appVersion_ = "0.3.2-beta.2";
     {
         const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
         const size_t lineEnd = version.find_first_of("\r\n");

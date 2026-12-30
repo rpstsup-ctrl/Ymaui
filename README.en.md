@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.3.2-beta.1.** An unofficial open-source music client for Windows, inspired by
+**Version 0.3.2-beta.2.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -20,7 +20,7 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
-| | Ymaui 0.3.2-beta.1 | Yandex Music |
+| | Ymaui 0.3.2-beta.2 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
@@ -112,10 +112,10 @@ with Microsoft; the certificate is not included in the repository.
   new one fades in (crossfade); volume is leveled by RMS with peak limiting.
 - **Minimize and tray:** a normal minimize sends the window to the taskbar, while the
   close button hides Ymaui in the notification area. Clicking the icon opens a compact
-  panel with "Previous", "Play/Pause", and "Next" buttons, plus "Open" and "Close"
-  arranged in a column. Double-clicking the icon brings the window back. You can quit
-  completely with the "Close" button in this panel. If Windows does not allow the icon
-  to be created, closing exits the app.
+  gray panel: three small white Previous, Play/Pause, and Next icons, with "Open" and
+  "Exit" below. Double-clicking the icon brings the window back. You can quit completely
+  with the "Exit" button in this panel. If Windows does not allow the icon to be
+  created, closing asks whether to close the app.
 - **My Wave** via official Rotor sessions: `rotor/session/new`, `tracks`, and the
   `trackStarted`, `trackFinished`, `skip`, `like`, and `unlike` feedbacks (plus
   `dislike`/`undislike` from the track menu). The queue is replenished in advance.
@@ -262,7 +262,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2-beta.1 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.2-beta.2 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -279,14 +279,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.3.2-beta.1
+src/Ymaui.rc         exe resources: app icon and version 0.3.2-beta.2
 Install.bat          installer: latest release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.3.2-beta.1)
+VERSION              current version (0.3.2-beta.2)
 ```
 
 Album and track covers, except for the standard "Liked" cover
@@ -323,9 +323,9 @@ Names, metadata, audio, recommendations, and covers belong to their rights holde
 - Discord RPC is an experimental feature. It works only when an Application ID is
   specified and Discord for Windows is running.
 - The tray works through the standard `Shell_NotifyIcon`. If Windows does not let the
-  icon be created, closing exits the app. A normal minimize always goes to the
-  taskbar. Third-party taskbar replacements must support Windows notification area
-  icons.
+  icon be created, closing asks whether to close the app. A normal minimize always
+  goes to the taskbar. Third-party taskbar replacements must support Windows
+  notification area icons.
 - Auto-update replaces files in the folder `Ymaui.exe` was launched from; with an
   `Install.bat` installation this is `%LOCALAPPDATA%\Programs\Ymaui`, which is writable.
   If the folder is read-only, install the new release via `Install.bat` or manually.

@@ -28,8 +28,8 @@ Runtime* g_rt = nullptr;
 
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayCallbackMsg = WM_APP + 21;
-constexpr int kTrayWidth = 232;
-constexpr int kTrayHeight = 154;
+constexpr int kTrayWidth = 148;
+constexpr int kTrayHeight = 104;
 
 enum TrayButton {
     TRAY_PREV = 0,
@@ -56,11 +56,11 @@ bool trayIsPlaying() {
 
 void trayButtonRect(int id, RECT& r) {
     switch (id) {
-        case TRAY_PREV: SetRect(&r, 57, 20, 87, 50); break;
-        case TRAY_PLAY_PAUSE: SetRect(&r, 97, 16, 135, 54); break;
-        case TRAY_NEXT: SetRect(&r, 145, 20, 175, 50); break;
-        case TRAY_OPEN: SetRect(&r, 16, 70, 216, 104); break;
-        case TRAY_CLOSE: SetRect(&r, 16, 110, 216, 144); break;
+        case TRAY_PREV: SetRect(&r, 22, 6, 54, 34); break;
+        case TRAY_PLAY_PAUSE: SetRect(&r, 58, 6, 90, 34); break;
+        case TRAY_NEXT: SetRect(&r, 94, 6, 126, 34); break;
+        case TRAY_OPEN: SetRect(&r, 4, 42, 144, 70); break;
+        case TRAY_CLOSE: SetRect(&r, 4, 70, 144, 98); break;
         default: SetRectEmpty(&r); break;
     }
 }
@@ -78,12 +78,13 @@ int trayButtonAt(int x, int y) {
 void trayApplyRegion(HWND hwnd) {
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    HRGN region = CreateRoundRectRgn(0, 0, rc.right + 1, rc.bottom + 1, 18, 18);
+    HRGN region = CreateRoundRectRgn(0, 0, rc.right + 1, rc.bottom + 1, 16, 16);
     if (region) SetWindowRgn(hwnd, region, TRUE);
 }
 
 void trayHidePopup() {
     if (g_trayWnd && IsWindowVisible(g_trayWnd)) ShowWindow(g_trayWnd, SW_HIDE);
+    if (g_trayWnd) KillTimer(g_trayWnd, 1);
     g_trayHover = -1;
     g_trayMouseTracking = false;
 }
@@ -102,7 +103,10 @@ bool trayAddIcon(HWND owner) {
     if (owner) GetWindowTextW(owner, title, static_cast<int>(std::size(title)));
     lstrcpynW(nid.szTip, title[0] ? title : L"Ymaui",
               static_cast<int>(std::size(nid.szTip)));
-    g_trayIconAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+    for (int attempt = 0; attempt < 3 && !g_trayIconAdded; ++attempt) {
+        g_trayIconAdded = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
+        if (!g_trayIconAdded) Sleep(40);
+    }
 #ifdef YMAUI_CONSOLE
     if (!g_trayIconAdded) {
         std::fprintf(stderr, "[tray] NIM_ADD failed err=%lu icon=%p\n", GetLastError(),
@@ -145,7 +149,6 @@ LRESULT CALLBACK trayWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CREATE:
             trayApplyRegion(hwnd);
             g_trayLastPlaying = trayIsPlaying();
-            SetTimer(hwnd, 1, 200, nullptr);
             return 0;
         case WM_SIZE:
             trayApplyRegion(hwnd);
@@ -233,88 +236,65 @@ LRESULT CALLBACK trayWindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             HDC mem = CreateCompatibleDC(dc);
             HBITMAP bitmap = CreateCompatibleBitmap(dc, w, h);
             HGDIOBJ oldBitmap = SelectObject(mem, bitmap);
-            HBRUSH bg = CreateSolidBrush(RGB(26, 26, 29));
+            HBRUSH bg = CreateSolidBrush(RGB(44, 44, 46));
             FillRect(mem, &rc, bg);
             DeleteObject(bg);
-            HPEN border = CreatePen(PS_SOLID, 1, RGB(58, 58, 64));
+            HPEN border = CreatePen(PS_SOLID, 1, RGB(76, 76, 80));
             HGDIOBJ oldPen = SelectObject(mem, border);
             HGDIOBJ oldBrush = SelectObject(mem, GetStockObject(NULL_BRUSH));
-            RoundRect(mem, 0, 0, w, h, 18, 18);
+            RoundRect(mem, 0, 0, w, h, 16, 16);
             SelectObject(mem, GetStockObject(NULL_PEN));
-            auto fillRound = [&](const RECT& r, COLORREF color, bool circle) {
+            SelectObject(mem, oldBrush);
+            auto fillRound = [&](const RECT& r, COLORREF color) {
                 HBRUSH brush = CreateSolidBrush(color);
                 HGDIOBJ old = SelectObject(mem, brush);
-                if (circle) Ellipse(mem, r.left, r.top, r.right, r.bottom);
-                else RoundRect(mem, r.left, r.top, r.right, r.bottom, 18, 18);
-                SelectObject(mem, old);
-                DeleteObject(brush);
-            };
-            auto drawTriangle = [&](const POINT* points, COLORREF color) {
-                HBRUSH brush = CreateSolidBrush(color);
-                HGDIOBJ old = SelectObject(mem, brush);
-                Polygon(mem, points, 3);
+                RoundRect(mem, r.left, r.top, r.right, r.bottom, 12, 12);
                 SelectObject(mem, old);
                 DeleteObject(brush);
             };
             RECT r{};
             for (int id = TRAY_PREV; id <= TRAY_NEXT; ++id) {
+                if (g_trayHover != id) continue;
                 trayButtonRect(id, r);
-                const bool playButton = id == TRAY_PLAY_PAUSE;
-                const bool hovered = g_trayHover == id;
-                COLORREF color = playButton ? (hovered ? RGB(255, 255, 106) : RGB(255, 238, 43))
-                                            : (hovered ? RGB(47, 47, 53) : RGB(35, 35, 39));
-                fillRound(r, color, true);
-                const int cx = (r.left + r.right) / 2;
-                const int cy = (r.top + r.bottom) / 2;
-                COLORREF ink = playButton ? RGB(11, 11, 12) : RGB(241, 237, 240);
-                if (id == TRAY_PREV) {
-                    RECT bar{cx - 7, cy - 6, cx - 4, cy + 6};
-                    HBRUSH brush = CreateSolidBrush(ink);
-                    FillRect(mem, &bar, brush);
-                    DeleteObject(brush);
-                    POINT pts[3] = {{cx - 3, cy}, {cx + 6, cy - 6}, {cx + 6, cy + 6}};
-                    drawTriangle(pts, ink);
-                } else if (id == TRAY_NEXT) {
-                    RECT bar{cx + 4, cy - 6, cx + 7, cy + 6};
-                    HBRUSH brush = CreateSolidBrush(ink);
-                    FillRect(mem, &bar, brush);
-                    DeleteObject(brush);
-                    POINT pts[3] = {{cx + 3, cy}, {cx - 6, cy - 6}, {cx - 6, cy + 6}};
-                    drawTriangle(pts, ink);
-                } else if (g_trayLastPlaying) {
-                    RECT bar1{cx - 6, cy - 6, cx - 2, cy + 6};
-                    RECT bar2{cx + 2, cy - 6, cx + 6, cy + 6};
-                    HBRUSH brush = CreateSolidBrush(ink);
-                    FillRect(mem, &bar1, brush);
-                    FillRect(mem, &bar2, brush);
-                    DeleteObject(brush);
-                } else {
-                    POINT pts[3] = {{cx - 4, cy - 6}, {cx - 4, cy + 6}, {cx + 7, cy}};
-                    drawTriangle(pts, ink);
-                }
+                fillRound(r, RGB(64, 64, 68));
             }
             {
-                HBRUSH separator = CreateSolidBrush(RGB(46, 46, 52));
-                RECT line{16, 63, 216, 64};
+                HBRUSH separator = CreateSolidBrush(RGB(72, 72, 76));
+                RECT line{8, 38, 140, 39};
                 FillRect(mem, &line, separator);
                 DeleteObject(separator);
             }
-            HFONT font = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+            HFONT iconFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+                                         L"Segoe MDL2 Assets");
+            HGDIOBJ oldFont = SelectObject(mem, iconFont);
+            SetBkMode(mem, TRANSPARENT);
+            SetTextColor(mem, RGB(244, 244, 244));
+            const wchar_t* icons[3] = {L"\uE892", g_trayLastPlaying ? L"\uE769" : L"\uE768",
+                                       L"\uE893"};
+            for (int id = TRAY_PREV; id <= TRAY_NEXT; ++id) {
+                trayButtonRect(id, r);
+                DrawTextW(mem, icons[id], -1, &r,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
+            SelectObject(mem, oldFont);
+            DeleteObject(iconFont);
+            HFONT font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-            HGDIOBJ oldFont = SelectObject(mem, font);
-            SetBkMode(mem, TRANSPARENT);
-            trayButtonRect(TRAY_OPEN, r);
-            fillRound(r, g_trayHover == TRAY_OPEN ? RGB(255, 255, 106) : RGB(255, 238, 43), false);
-            SetTextColor(mem, RGB(11, 11, 12));
-            DrawTextW(mem, L"Открыть", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            trayButtonRect(TRAY_CLOSE, r);
-            fillRound(r, g_trayHover == TRAY_CLOSE ? RGB(52, 52, 58) : RGB(36, 36, 40), false);
-            SetTextColor(mem, RGB(255, 180, 168));
-            DrawTextW(mem, L"Закрыть", -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            oldFont = SelectObject(mem, font);
+            for (int id = TRAY_OPEN; id <= TRAY_CLOSE; ++id) {
+                trayButtonRect(id, r);
+                if (g_trayHover == id) fillRound(r, RGB(64, 64, 68));
+                RECT textRect = r;
+                textRect.left += 10;
+                SetTextColor(mem, RGB(242, 242, 242));
+                DrawTextW(mem, id == TRAY_OPEN ? L"Открыть" : L"Выйти", -1, &textRect,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            }
             SelectObject(mem, oldFont);
             DeleteObject(font);
-            SelectObject(mem, oldBrush);
             SelectObject(mem, oldPen);
             DeleteObject(border);
             BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
@@ -368,6 +348,7 @@ void trayShowPopup() {
     if (y + kTrayHeight > work.bottom - 8) y = work.bottom - 8 - kTrayHeight;
     g_trayLastPlaying = trayIsPlaying();
     g_trayHover = -1;
+    SetTimer(g_trayWnd, 1, 200, nullptr);
     ShowWindow(g_trayWnd, SW_SHOWNORMAL);
     SetWindowPos(g_trayWnd, HWND_TOPMOST, x, y, kTrayWidth, kTrayHeight, SWP_SHOWWINDOW);
     SetForegroundWindow(g_trayWnd);
@@ -427,10 +408,6 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_SIZE: {
             if (!rt) return 0;
-            if (wp == SIZE_MINIMIZED) {
-                if (!g_trayHidden) trayHideToTray(hwnd);
-                return 0;
-            }
             const int w = LOWORD(lp), h = HIWORD(lp);
             if (w <= 0 || h <= 0) return 0;
             if (rt->initOk) {
@@ -524,6 +501,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!g_exitRequested) {
                 trayHideToTray(hwnd);
                 if (g_trayHidden) return 0;
+                const int choice = MessageBoxW(
+                    hwnd,
+                    L"Не удалось добавить значок Ymaui в область уведомлений.\n"
+                    L"Закрыть приложение?",
+                    L"Ymaui — трей", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2);
+                if (choice != IDYES) return 0;
             }
             break;
         }
