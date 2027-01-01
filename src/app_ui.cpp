@@ -1717,6 +1717,7 @@ void App::drawPlaylist(Renderer& r) {
             drawCentered(r, 1, menuRect.cx(), menuRect.cy(), "...", 14.f, mc);
         }
         addRegion(RID_PLAYLIST_MENU, menuRect, CUR_HAND);
+        playlistMenuButtonRect_ = menuRect;
     }
 
     const float rowsTop = coverTop + coverSize + 26.f;
@@ -3352,8 +3353,16 @@ void App::drawPlaylistMenu(Renderer& r) {
         const float pad = 8.f;
         const int count = pl.liked ? 1 : 2;
         const float mh = pad * 2.f + rowH * static_cast<float>(count);
-        const float mx = (W - mw) * 0.5f;
-        const float my = (H - mh) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
+        float mx = (W - mw) * 0.5f;
+        float my = (H - mh) * 0.5f;
+        if (playlistMenuButtonRect_.w > 1.f && playlistMenuButtonRect_.h > 1.f) {
+            mx = clampf(playlistMenuButtonRect_.cx() - mw * 0.5f, sidebarW() + 12.f,
+                        std::max(sidebarW() + 12.f, W - mw - 12.f));
+            my = playlistMenuButtonRect_.bottom() + 8.f;
+            if (my + mh > H - 82.f) my = playlistMenuButtonRect_.y - mh - 8.f;
+        }
+        my += playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f;
+        my = clampf(my, 8.f, std::max(8.f, H - mh - 8.f));
         addGlassPanel(r, layer, Rect{mx, my, mw, mh}, 16.f);
         addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
         if (pl.liked) {

@@ -522,6 +522,7 @@ private:
     std::string playlistMenuKey_;
     float playlistMenuAnim_ = 0.f;
     bool playlistMenuClosing_ = false;
+    Rect playlistMenuButtonRect_;
     std::string playlistRename_;
     std::string playlistName_;
     int addDialogMode_ = 0;  // 0 = closed, 1 = choose playlist/wave, 2 = wave editor
