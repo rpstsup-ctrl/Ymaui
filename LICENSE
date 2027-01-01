@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-Third-party materials are not covered by this license. This includes the
-Yandex Music name and logo, the YS Text and YS Music Headline fonts, the
-Yandex Music interface icons, and content fetched from Yandex Music at runtime
-(the bundled default cover `assets/covers/liked.jpg` and the app icon use
-Yandex Music artwork; other cover art is not included in this repository).
-The Ymaui name and wordmark are original project branding.
-stb_image is distributed under its own license. See THIRD_PARTY_NOTICES.md for
-details.

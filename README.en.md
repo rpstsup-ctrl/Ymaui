@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.4.0.** An unofficial open-source music client for Windows, inspired by
+**Version 0.5.0.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -20,12 +20,15 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
-Measurements were taken at idle.
+Measurements for 0.4.0 were taken at idle.
 
 | | Ymaui 0.4.0 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
+
+In 0.5.0, the background blur buffers were reduced from about 10.4 MB to 1.9 MB for a
+1440×900 window, lowering video memory usage.
 
 ## Installation
 
@@ -73,17 +76,37 @@ with Microsoft; the certificate is not included in the repository.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/my-wave-03.webp" width="80%" alt="My Wave">
+  <img src="docs/screenshots/my-wave-05.webp" width="80%" alt="My Wave">
 </p>
 <p align="center">
-  <img src="docs/screenshots/collection-03.webp" width="80%" alt="Collection">
+  <img src="docs/screenshots/my-wave-source-05.webp" width="80%" alt="My Wave: source “Весёлое”">
 </p>
 <p align="center">
-  <img src="docs/screenshots/my-wave-source-03.webp" width="80%" alt="My Wave: source “Liked”">
+  <img src="docs/screenshots/my-wave-settings-05.webp" width="80%" alt="Wave settings">
 </p>
+
+<details>
+<summary>Additional screenshots</summary>
+
+<p align="center">
+  <img src="docs/screenshots/search-05.webp" width="80%" alt="Track search">
+</p>
+<p align="center">
+  <img src="docs/screenshots/playlists-05.webp" width="80%" alt="Playlists">
+</p>
+<p align="center">
+  <img src="docs/screenshots/player-05.webp" width="80%" alt="Expanded player">
+</p>
+
+</details>
 
 ## Features
 
+- **Yandex Music-like styling:** a dark interface with a yellow accent; glass menus,
+  popovers, and dialogs with true Gaussian background blur, icons in menu items, and no
+  drop shadows; rounded buttons and player controls. The backgrounds of "Liked",
+  playlists, Collection, and Settings are flat; Settings have no blur, and their selected
+  states are neutral, without yellow.
 - **Yandex Music account sign-in:** sign-in with a code in the browser (the code can be
   copied with the button next to it or with `Ctrl+C`), pasting an OAuth token,
   importing the login of the installed app, or the `YANDEX_MUSIC_TOKEN` environment
@@ -145,30 +168,33 @@ with Microsoft; the certificate is not included in the repository.
   Pinned rows can be dragged; the default order is "Liked", playlists, waves, tracks,
   and a custom order is saved. Clicking a pinned playlist or "Liked" plays the tracks
   in order without opening the page; clicking a wave preset starts a wave with its
-  settings.
-- **Track menu** opens with the "…" button in lists and the mini player, and by
-  right-clicking the large cover of the current track on the wave: add to playlist,
-  create a playlist with this track, "My Wave by track", "Dislike". On your own playlist
-  page there is also "Remove from playlist"; liked playlists owned by other people do not
-  have that item. A like is set with a heart.
-- **Appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
+  settings. When the expanded player opens, pinned rows stay in place until the sliding
+  panel covers them.
+- **Track menu** opens with the "…" button in lists, the mini player, and the expanded
+  player, and by right-clicking the large cover of the current track on the wave. The
+  items are ordered: "Add to playlist", "Pin"/"Unpin", then "My Wave by track", "Repeat
+  track", and "Dislike". On your own playlist page there is also "Remove from playlist";
+  liked playlists owned by other people do not have that item. A like is set with a heart.
+  Row menus open to the left of the "…" button at the row level, menus on My Wave open
+  near the click, and the "…" menu in a playlist header opens below its button.
+- **Wave appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
   the account's `userCollectionHue`, sound reactivity (RMS over PCM, attack/release
-      smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading is
-      now about 28% less bright; on pause it dims and desaturates together with the wave.
-      The ASCII wave is about 3.5% brighter than in 0.3.2. The heading follows the same
-      palette: in "Auto" mode it follows the track and collection, and
-  with a fixed "Wave color" it follows the selected hue. In the "Appearance" settings
-      you can turn the startup ASCII splash ("Appearance animation"), the cover appearance
-      animation, and wave vibration on or off, and choose the wave color. With the
-      animation off, the cover changes with a smooth crossfade. There is also a
-      "Brightness" slider (0–100, default 100): it changes the brightness of the whole app
-      interface, not the Windows monitor; the value is saved between launches. Zero gives
-      the minimum visible brightness, roughly the previous 5%.
+  smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading follows
+  the same palette: in "Auto" mode it follows the track and collection, and with a fixed
+  "Wave color" it follows the selected hue. In the "Appearance" settings you can turn the
+  startup ASCII splash ("Appearance animation"), the cover appearance animation, and wave
+  vibration on or off, and choose the wave color. With the animation off, the cover changes
+  with a smooth crossfade. There is also a "Brightness" slider (0–100, default 100): it
+  changes the brightness of the whole app interface, not the Windows monitor; the value is
+  saved between launches. Zero gives the minimum visible brightness, roughly the previous
+  5%.
 - **Smooth animations:** the search dropdown, the track and playlist menus, context
   menus, the "Add" window, and the wave wizard appear and close smoothly (when closing
   they dissolve in place instead of sliding down); pinned rows appear and disappear
   smoothly, the volume panel appears and disappears smoothly, and deleted wave and
-  playlist cards shrink and dissolve. Returning from
+  playlist cards shrink and dissolve; removing a track from your playlist immediately
+  removes the row — it fades out smoothly while the rows below slide up (on error the list
+  is reloaded from the server). Returning from
   "Collection" to "My Wave" comes with a smooth screen reveal, and clearing the search
   with the × fades out the text, the ×, and the results. The sign-in window appears
   and closes smoothly, including after "Change token" and "Cancel".
@@ -184,16 +210,26 @@ with Microsoft; the certificate is not included in the repository.
 - **ASCII splash screen at launch** (about 1.9 s): a black start, characters gather
   into a wave, then the yellow `Ymaui` lettering appears smoothly. The animation can be
   disabled in Settings.
-- **Account library:** collection, "Liked", playlists, likes, and dislikes. Lists
-  refresh when you return to the section; "Liked" is re-read about every 6 seconds. A
-  like from the app appears in the list immediately and rolls back on error.
+- **Account library and "Liked" filters:** collection, "Liked", playlists, likes, and
+  dislikes. Lists refresh when you return to the section; "Liked" is re-read about every
+  6 seconds. A like from the app appears in the list immediately and rolls back on error.
+  Above the "Liked" list there are filters: "Всё", "Бодрое", "Электроника", "Рэп и
+  хип-хоп", "Весёлое", "Танцевальная", "Поп", "Грустное". Their names and track lists are
+  requested from Yandex via `POST /filters/tracks`. The selected filter narrows the list,
+  search, and Listen/shuffle/download actions, and the selected chip is kept when the
+  library refreshes. "Всё" and up to seven categories with at least eight tracks each are
+  shown; when the server is unavailable, "Всё" remains.
 - **Player:** full playback with an account (including UGC), a mini player, seeking,
-  volume, shuffle, media keys, and the `Space`, `←`, `→`, `↑`, `↓` hotkeys. Clicking the
-  cover on My Wave or in the mini player opens the expanded player: a cover-derived
-  background, the cover, title and artist, elapsed and total time under the progress bar,
-  seeking, repeat, like, the track menu, and track switching. It opens and closes smoothly;
-  when the track changes, the cover uses the reveal animation or a crossfade and the
-  background color transitions smoothly.
+  volume, shuffle, media keys, and the `Space`, `←`, `→`, `↑`, `↓` hotkeys. The
+  mini-player seek bar has a larger hit area, a knob, and the remaining time on the right.
+  Clicking the cover on My Wave or in the mini player opens the expanded player; clicking
+  a track in a list no longer opens it. The expanded player has a cover-derived background,
+  the cover, title and artist, elapsed and total time under the progress bar, seeking,
+  repeat, like, the track menu, and track switching; it has no volume button — volume is
+  still available in the My Wave controls. It opens and closes smoothly; when the track
+  changes, the cover uses the reveal animation or a crossfade and the background color
+  transitions smoothly. Toast notifications in the expanded player are centered across the
+  whole window.
 - **Streaming audio and cache:** Media Foundation decodes the MP3 in chunks during
   playback; the full PCM is never written to disk. The MP3 cache in
   `%LOCALAPPDATA%\Ymaui\cache` is capped at 512 MiB: least recently used files are
@@ -275,7 +311,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.4.0 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.5.0 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -292,14 +328,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.4.0
+src/Ymaui.rc         exe resources: app icon and version 0.5.0
 Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.4.0)
+VERSION              current version (0.5.0)
 ```
 
 Album and track covers, except for the standard "Liked" cover
@@ -315,6 +351,7 @@ until a cover is loaded, procedural graphics are shown.
   `POST /rotor/session/{id}/feedbacks/`;
 - `GET /rotor/wave/settings`, `GET /rotor/station/user:onyourwave/info`;
 - `GET /account/status`, `GET /users/{uid}/likes/tracks`, `GET /tracks?track-ids=…`;
+- "Liked" filters: `POST /filters/tracks` with the liked track IDs;
 - `GET /users/{uid}/playlists/list`, `GET /users/{uid}/playlists/{kind}`;
 - `GET /search?text=…&type=track&page=0&nocorrect=false`;
 - like and unlike: `/users/{uid}/likes/tracks/…`;
@@ -343,8 +380,8 @@ Names, metadata, audio, recommendations, and covers belong to their rights holde
 - Auto-update replaces files in the folder `Ymaui.exe` was launched from; with an
   `Install.bat` installation this is `%LOCALAPPDATA%\Programs\Ymaui`, which is writable.
   If the folder is read-only, install the new release via `Install.bat` or manually.
-- For a signed-in account, smart filters of favorites are not requested; the general
-  "All" list and search are available.
+- For "Liked", "Всё" and up to seven server-provided filters are shown, each with at least
+  eight tracks. If the filters server is unavailable, only "Всё" and search remain.
 - Search in Yandex Music returns the first 20 tracks, with no loading of further pages.
 - The audio cache is stored in `%LOCALAPPDATA%\Ymaui\cache` and capped at 512 MiB; least
   recently used MP3 files are removed. If the directory is not writable, the app uses
