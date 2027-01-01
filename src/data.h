@@ -74,6 +74,7 @@ struct LikedFilter {
 
 const std::vector<Track>& allTracks();
 const std::vector<GroupDef>& waveGroups();
+float yandexCollectionHue();
 const Palette& likedPalette();
 const Palette& moodPalette(int index);
 

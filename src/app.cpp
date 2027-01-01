@@ -446,23 +446,27 @@ float App::trackEnergyFor(int index) const {
 }
 
 Palette App::wavePaletteFor(int index) const {
-    // All bands are keyed from the current track's hue. The small per-track
-    // variation is deterministic from that hue and the track index.
+    // Same hue triples Yandex Music's vibe animation derives from the track
+    // hue and the account's collection hue: three two-colour bands, smoothly
+    // keyed from the current track instead of a fixed magenta ramp.
     const float trackHue = waveFixedHue_ >= 0.f ? wrapHue(waveFixedHue_) : trackHueFor(index);
     const float base = wrapHue(trackHue + 280.f);
     const float seed = trackHue * 0.071f + static_cast<float>(index) * 1.73f;
     float middleStart = wrapHue(base + 40.f + 40.f * pick01(seed + 1.f));
     const float topEnd = wrapHue(base + 30.f + 10.f * pick01(seed + 2.f));
     const float middleEnd = wrapHue(middleStart + 30.f + 10.f * pick01(seed + 3.f));
-    const float bottomEnd = wrapHue(base + 30.f + 10.f * pick01(seed + 4.f));
+    const float collection =
+        wrapHue((waveFixedHue_ >= 0.f ? wrapHue(waveFixedHue_) : yandexCollectionHue()) + 280.f);
+    const float bottomEnd = wrapHue(collection + 30.f + 10.f * pick01(seed + 4.f));
 
     Palette p;
     p.hi = mixc(hueColor(base, 0.64f, 0.58f), hueColor(topEnd, 0.64f, 0.58f), 0.5f);
     p.mid = mixc(hueColor(middleStart, 0.62f, 0.43f),
                  hueColor(middleEnd, 0.62f, 0.43f), 0.5f);
     p.lo = mixc(hueColor(base, 0.54f, 0.22f), hueColor(topEnd, 0.54f, 0.22f), 0.5f);
-    // The bottom band is the dim base layer, also derived from the track hue.
-    p.bg = mixc(hueColor(base, 0.34f, 0.065f),
+    // The bottom band in the Yandex shader is the dim base layer: keep its
+    // collection-hue tint in the background instead of flooding the whole mesh.
+    p.bg = mixc(hueColor(collection, 0.34f, 0.065f),
                 hueColor(bottomEnd, 0.34f, 0.065f), 0.5f);
     return p;
 }

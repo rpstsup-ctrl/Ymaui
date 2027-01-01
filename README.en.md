@@ -172,16 +172,16 @@ with Microsoft; the certificate is not included in the repository.
   Row menus open to the left of the "…" button at the row level, menus on My Wave open
   near the click, and the "…" menu in a playlist header opens below its button.
 - **Wave appearance:** an animated ASCII wave. The background and heading colors are
-  derived from the current track's `hue`; the track's `energy` and audio reactivity (RMS
-  over PCM, attack/release smoothing) drive speed and pulse. In "Auto" mode the whole
-  palette follows the track's hue, and with a fixed "Wave color" the selected hue is used.
-  Pause switches the wave to a gray muted mode. In the "Appearance" settings you can turn
-  the startup ASCII splash ("Appearance animation"), the cover appearance animation, and wave
-  vibration on or off, and choose the wave color. With the animation off, the cover changes
-  with a smooth crossfade. There is also a "Brightness" slider (0–100, default 100): it
-  changes the brightness of the whole app interface, not the Windows monitor; the value is
-  saved between launches. Zero gives the minimum visible brightness, roughly the previous
-  5%.
+  derived from the current track's `hue` and the base collection tint; the track's `energy`
+  and sound reactivity (RMS over PCM, attack/release smoothing) drive speed and pulse. In
+  "Auto" mode the palette follows the track and collection, and with a fixed "Wave color"
+  the selected hue is used. Pause switches the wave to a gray muted mode. In the
+  "Appearance" settings you can turn the startup ASCII splash ("Appearance animation"), the
+  cover appearance animation, and wave vibration on or off, and choose the wave color. With
+  the animation off, the cover changes with a smooth crossfade. There is also a "Brightness"
+  slider (0-100, default 100): it changes the brightness of the whole app interface, not the
+  Windows monitor; the value is saved between launches. Zero gives the minimum visible
+  brightness, roughly the previous 5%.
 - **Smooth animations:** the search dropdown, the track and playlist menus, context
   menus, the "Add" window, and the wave wizard appear and close smoothly (when closing
   they dissolve in place instead of sliding down); pinned rows appear and disappear
