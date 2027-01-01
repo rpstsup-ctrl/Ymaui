@@ -1570,6 +1570,7 @@ void App::drawLiked(Renderer& r) {
         const float ch = hoverAmt(cid);
         addHazySurface(r, 1, chip, fh * 0.5f, ch, pressedId_ == cid ? 1.f : 0.f, 1.f,
                        act ? 0.035f : 0.f);
+        if (act) r.addOutline(1, chip, fh * 0.5f, rgba(0xffe500, 0.95f), 1.4f);
         drawCentered(r, 1, chip.cx(), chip.cy(), filters[i], 13.f,
                      act ? rgba(0xffffff) : mixc(rgba(0xf0edf0), rgba(0xffffff), ch));
         addRegion(cid, chip, CUR_HAND);

@@ -2225,6 +2225,26 @@ bool yandexFetchAccountLibrary(const std::string& token, YandexAccountLibrary& o
         auto it = found.find(id);
         if (it != found.end()) out.likedTracks.push_back(std::move(it->second));
     }
+    if (ids.empty()) {
+        out.filtersFetched = true;
+    } else {
+        std::string request = "{\"trackIds\":" + wjArray(ids) + "}";
+        std::string response;
+        long status = 0;
+        std::string filterErr;
+        if (httpGet("https://api.music.yandex.net/filters/tracks", token, response, status,
+                    filterErr, L"POST", request, L"application/json")) {
+            out.filtersFetched = true;
+            for (const std::string& item : jsonObjectArray(response, "filters")) {
+                YandexTrackFilter f;
+                f.id = jsonText(item, "id");
+                f.name = jsonText(item, "name");
+                if (f.id.empty() || f.name.empty()) continue;
+                f.trackIds = jsonStringArray(item, "tracks");
+                out.filters.push_back(std::move(f));
+            }
+        }
+    }
     {
         std::string dislikeBody, dislikeErr;
         if (wjGet("/users/" + uid + "/dislikes/tracks", token, dislikeBody, dislikeErr)) {

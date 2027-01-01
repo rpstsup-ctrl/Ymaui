@@ -157,6 +157,7 @@ private:
     void shufflePlaylist();
     void downloadLiked();
     void resetLikedFilters();
+    void applyLikedFilters(const std::vector<YandexTrackFilter>& incoming);
     void toggleMute();
     void setVolume(float value);
     void invoke(int id);
@@ -644,6 +645,8 @@ private:
     Prefs prefs_;
     std::string query_;
     int filter_ = 0;
+    std::vector<YandexTrackFilter> likedFilters_;
+    std::unordered_map<std::string, uint32_t> likedFilterMasks_;
     int selectedPlaylist_ = 0;
     bool collectionListView_ = false;
     float collectionViewAnim_ = 1.f;

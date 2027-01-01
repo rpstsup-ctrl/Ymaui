@@ -96,6 +96,12 @@ struct YandexAccountPlaylist {
     bool liked = false;
 };
 
+struct YandexTrackFilter {
+    std::string id;
+    std::string name;
+    std::vector<std::string> trackIds;
+};
+
 struct YandexAccountLibrary {
     std::string uid;
     std::string name;
@@ -103,6 +109,8 @@ struct YandexAccountLibrary {
     std::vector<std::string> dislikedIds;
     std::vector<YandexAccountPlaylist> playlists;
     std::vector<YandexAccountPlaylist> likedPlaylists;
+    std::vector<YandexTrackFilter> filters;
+    bool filtersFetched = false;
     bool likedPlaylistsFetched = false;
 };
 

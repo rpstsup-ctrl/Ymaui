@@ -1873,9 +1873,16 @@ int App::indexForYandexId(const std::string& yandexId) const {
 std::vector<int> App::visibleLikedIds() const {
     std::vector<int> ids;
     if (!accountLibraryLoaded_) return ids;
+    const bool useFilter = filter_ > 0 && filter_ < static_cast<int>(likedFilters_.size());
+    const uint32_t filterBit =
+        useFilter ? (1u << static_cast<uint32_t>(filter_ - 1)) : 0u;
     for (const int i : accountLikedOrder_) {
         if (i < 0 || i >= trackCount() || i >= static_cast<int>(liked_.size()) || !liked_[i]) {
             continue;
+        }
+        if (useFilter) {
+            const auto it = likedFilterMasks_.find(track(i).yandexId);
+            if (it == likedFilterMasks_.end() || (it->second & filterBit) == 0) continue;
         }
         if (trackMatchesQuery(track(i), query_)) ids.push_back(i);
     }
@@ -2179,7 +2186,57 @@ const std::vector<Playlist>& App::playlistsNow() const {
 }
 
 std::vector<std::string> App::likedFilterNamesNow() const {
-    return {"Всё"};
+    if (likedFilters_.empty()) return {"Всё"};
+    std::vector<std::string> names;
+    names.reserve(likedFilters_.size());
+    for (const auto& filter : likedFilters_) names.push_back(filter.name);
+    return names;
+}
+
+void App::applyLikedFilters(const std::vector<YandexTrackFilter>& incoming) {
+    std::string activeId;
+    if (filter_ >= 0 && filter_ < static_cast<int>(likedFilters_.size())) {
+        activeId = likedFilters_[filter_].id;
+    }
+    const YandexTrackFilter* all = nullptr;
+    for (const auto& filter : incoming) {
+        if (filter.id == "all") {
+            all = &filter;
+            break;
+        }
+    }
+    std::vector<YandexTrackFilter> selected;
+    if (all && incoming.size() >= 3) {
+        selected.push_back(*all);
+        for (const auto& filter : incoming) {
+            if (filter.id == "all" || filter.trackIds.size() < 8) continue;
+            if (selected.size() >= 8) break;
+            selected.push_back(filter);
+        }
+    }
+    if (selected.size() < 3) {
+        selected.clear();
+        YandexTrackFilter fallback;
+        fallback.id = "all";
+        fallback.name = "Всё";
+        selected.push_back(std::move(fallback));
+    }
+    likedFilters_ = std::move(selected);
+    likedFilterMasks_.clear();
+    for (size_t i = 1; i < likedFilters_.size(); ++i) {
+        const uint32_t bit = 1u << static_cast<uint32_t>(i - 1);
+        for (const std::string& id : likedFilters_[i].trackIds) likedFilterMasks_[id] |= bit;
+    }
+    filter_ = 0;
+    for (size_t i = 0; i < likedFilters_.size(); ++i) {
+        if (likedFilters_[i].id == activeId) {
+            filter_ = static_cast<int>(i);
+            break;
+        }
+    }
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[library] filters=%zu active=%d\n", likedFilters_.size(), filter_);
+#endif
 }
 
 void App::openPlaylist(int index) {
@@ -2531,7 +2588,16 @@ void App::applyAccountLibrary(const LikeOutcome& outcome) {
     std::fprintf(stderr, "[library] liked-order=%zu first=%s\n", accountLikedOrder_.size(),
                  accountLikedOrder_.empty() ? "" : track(accountLikedOrder_.front()).yandexId.c_str());
 #endif
-    filter_ = 0;
+    if (!sameAccount) {
+        likedFilters_.clear();
+        likedFilterMasks_.clear();
+        filter_ = 0;
+    }
+    if (outcome.library.filtersFetched) {
+        applyLikedFilters(outcome.library.filters);
+    } else if (likedFilters_.empty()) {
+        filter_ = 0;
+    }
     if (selectedPlaylist_ >= static_cast<int>(accountPlaylists_.size())) selectedPlaylist_ = 0;
     playlistLoading_ = false;
     playlistLoadingIndex_ = -1;
@@ -3182,6 +3248,8 @@ void App::completeLogin(const LikeOutcome& outcome) {
     dismissAuthOverlay();
     std::fill(liked_.begin(), liked_.end(), 0);
     filter_ = 0;
+    likedFilters_.clear();
+    likedFilterMasks_.clear();
     accountUid_ = outcome.accountUid;
     accountName_ = outcome.accountName;
 #ifdef YMAUI_CONSOLE
