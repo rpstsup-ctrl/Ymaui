@@ -2599,6 +2599,7 @@ void App::openTrackMenu(int index) {
     trackMenuIndex_ = index;
     trackMenuAnchorX_ = static_cast<float>(mouseX_);
     trackMenuAnchorY_ = static_cast<float>(mouseY_);
+    trackMenuPreferLeft_ = false;
     trackMenuPage_ = 0;
     trackMenuScroll_ = 0;
     trackMenuAnim_ = 0.f;
@@ -4609,6 +4610,7 @@ void App::invoke(int id) {
     };
     if (id >= RID_TRACK_MORE_BASE && id < RID_TRACK_MORE_BASE + trackCount()) {
         openTrackMenu(id - RID_TRACK_MORE_BASE);
+        trackMenuPreferLeft_ = true;
         return;
     }
     if (id >= RID_TRACK_MENU_PLAYLIST_BASE && id < RID_TRACK_MENU_PLAYLIST_BASE + 50) {

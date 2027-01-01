@@ -3225,8 +3225,13 @@ void App::drawTrackMenu(Renderer& r) {
     if (anchored) {
         const float ax = clampf(trackMenuAnchorX_, 8.f, W - 8.f);
         const float ay = clampf(trackMenuAnchorY_, 8.f, H - 8.f);
-        if (ax + 8.f + mw <= W - 8.f) mx = ax + 8.f;
-        else if (ax - 8.f - mw >= 8.f) mx = ax - 8.f - mw;
+        const float leftX = ax - 8.f - mw;
+        const float rightX = ax + 8.f;
+        const bool fitsLeft = leftX >= 8.f;
+        const bool fitsRight = rightX + mw <= W - 8.f;
+        if (trackMenuPreferLeft_ && fitsLeft) mx = leftX;
+        else if (fitsRight) mx = rightX;
+        else if (fitsLeft) mx = leftX;
         else mx = clampf(ax - mw * 0.5f, 8.f, W - mw - 8.f);
         const float below = ay - 14.f;
         mainYBase = (below + mainH <= bottomLimit) ? below : ay - 34.f - mainH;
