@@ -15,6 +15,14 @@ Rect expanded(Rect r, float d) {
     return Rect{r.x - d, r.y - d, r.w + 2.f * d, r.h + 2.f * d};
 }
 
+void addHazySurface(Renderer& r, int layer, Rect rect, float radius, float hover, float press,
+                    float alpha = 1.f, float active = 0.f) {
+    const float base = 0.08f + 0.12f * hover + active + 0.05f * press;
+    r.addShape(layer, rect, radius,
+               rgba(0xffffff, std::min(0.38f, base + 0.02f) * alpha),
+               rgba(0xffffff, std::min(0.34f, base - 0.02f) * alpha));
+}
+
 std::string countLabel(int n) {
     int a = std::abs(n) % 100;
     int b = std::abs(n) % 10;
@@ -142,51 +150,47 @@ void App::drawLikeIcon(Renderer& r, int layer, float cx, float cy, float baseSiz
         const float p = static_cast<float>((now_ - it->second) / 0.34);
         if (p >= 0.f && p < 1.f) pop = 1.f - p;
     }
-    const float scale = 1.f + 0.28f * pop;
-    const Col col = liked ? rgba(0xff628f) : rgba(0xebe7e2, 0.95f);
+    const float scale = 1.f + 0.10f * pop;
+    const Col col = liked ? rgba(0xffffff) : rgba(0xebe7e2, 0.95f);
     drawHeart(r, layer, cx, cy, baseSize, liked, col, 1.f, scale);
 }
 
-void App::drawRoundButton(Renderer& r, int layer, Rect rect, int regionId, bool active, bool pressed) {
+void App::drawRoundButton(Renderer& r, int layer, Rect rect, int regionId, bool active, bool pressed,
+                          float alpha) {
     const float h = hoverAmt(regionId);
-    Col top = mixHover(rgba(0x1a1a1e), rgba(0x2c2c30), regionId);
-    Col bot = mixHover(rgba(0x101012), rgba(0x1e1e22), regionId);
-    if (pressed) {
-        top = brighten(top, 0.80f);
-        bot = brighten(bot, 0.80f);
-    }
-    if (active) {
-        top = mixc(top, rgba(0x2d2a1f), 0.7f);
-        bot = mixc(bot, rgba(0x1d1a12), 0.7f);
-    }
-    const Col border = active ? rgba(0xffe500, 0.72f)
-                              : mixc(rgba(0xffffff, 0.18f), rgba(0xffffff, 0.38f), h);
-    r.addShape(layer, rect, rect.w * 0.5f, top, bot, 1.2f, border);
+    addHazySurface(r, layer, rect, rect.w * 0.5f, h, pressed ? 1.f : 0.f, alpha,
+                   active ? 0.015f : 0.f);
 }
 
-void App::drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale) {
+void App::drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale,
+                         float alpha) {
     const float h = hoverAmt(regionId);
     const float press = pressedId_ == regionId ? 1.f : 0.f;
-    drawRoundButton(r, layer, rect, regionId, false, pressedId_ == regionId);
-    const bool loading = playing_ && audioState_ == AUDIO_LOADING;
-    const int slot = playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN;
-    Col tint = mixc(rgba(0xffe500), rgba(0xffff90), std::min(1.f, h * 0.65f));
-    if (press > 0.f) tint = brighten(tint, 0.84f);
+    const float visual = clampf(playVisual_, 0.f, 1.f);
+    drawRoundButton(r, layer, rect, regionId, false, pressedId_ == regionId, alpha);
+    if (visual > 0.004f) {
+        const float fill = visual * alpha;
+        r.addShape(layer, rect, rect.w * 0.5f, rgba(0xffffff, 0.14f * fill),
+                   rgba(0xffffff, 0.11f * fill));
+    }
+    if (visual < 0.999f) {
+        Col top = mixc(rgba(0xffef2b), rgba(0xffff6a), h);
+        Col bot = mixc(rgba(0xf4d600), rgba(0xffe73e), h);
+        if (press > 0.f) {
+            top = brighten(top, 0.90f);
+            bot = brighten(bot, 0.90f);
+        }
+        top.a = (1.f - visual) * alpha;
+        bot.a = (1.f - visual) * alpha;
+        r.addShape(layer, rect, rect.w * 0.5f, top, bot);
+    }
     const float isz = rect.w * iconScale * (primary ? 0.44f : 0.50f);
-    if (loading) {
-        static const char spin[] = {'|', '/', '-', '\\'};
-        char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-        drawCentered(r, layer, rect.cx(), rect.cy(), s, rect.w * 0.34f, tint);
-    } else if (playing_) {
-        if (!drawIcon(r, layer, slot, Rect{rect.cx() - isz * 0.5f, rect.cy() - isz * 0.5f, isz, isz},
-                      tint)) {
-            drawCentered(r, layer, rect.cx(), rect.cy(), "||", rect.w * 0.32f, tint);
-        }
-    } else {
-        if (!drawIcon(r, layer, slot, Rect{rect.cx() - isz * 0.5f, rect.cy() - isz * 0.5f, isz, isz},
-                      tint)) {
-            drawCentered(r, layer, rect.cx() + 1.f, rect.cy(), ">", rect.w * 0.44f, tint);
-        }
+    const int slot = playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN;
+    const Col ink = mixc(rgba(0x0b0b0c), rgba(0xffffff), visual);
+    const Rect iconRect{rect.cx() - isz * 0.5f, rect.cy() - isz * 0.5f, isz, isz};
+    if (!drawIcon(r, layer, slot, iconRect, ink, alpha)) {
+        drawCentered(r, layer, rect.cx(), rect.cy(), playing_ ? "||" : ">",
+                     rect.w * (playing_ ? 0.32f : 0.44f), ink, alpha);
     }
 }
 
@@ -706,7 +710,7 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     const float py = 22.f - (1.f - alpha) * 10.f;
     const Rect pill{cx - pillW * 0.5f, py, pillW, pillH};
     r.addShape(2, pill, std::min(pillH * 0.5f, 34.f), rgba(0x0d0d0f, 0.62f * alpha),
-               rgba(0x151517, 0.64f * alpha), 1.f, rgba(0xffffff, 0.08f * alpha));
+               rgba(0x151517, 0.64f * alpha));
 
     const Rect thumb{pill.x + padX, pill.y + (pill.h - coverS) * 0.5f, coverS, coverS};
     if (r.hasCoverImage(imageSlot)) {
@@ -731,15 +735,12 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     const Rect closeRect{pill.right() - padX - closeD, pill.y + (pill.h - closeD) * 0.5f, closeD,
                          closeD};
     const float ch = hoverAmt(RID_WAVE_FILTER_CLEAR);
-    r.addShape(2, closeRect, closeD * 0.5f, rgba(0xffe500), rgba(0xffe500));
-    if (ch > 0.01f) {
-        r.addBox(2, Rect{closeRect.x, closeRect.y, closeRect.w, closeRect.h},
-                 rgba(0xffffff, 0.16f * ch * alpha), closeD * 0.5f);
-    }
+    addHazySurface(r, 2, closeRect, closeD * 0.5f, ch,
+                   pressedId_ == RID_WAVE_FILTER_CLEAR ? 1.f : 0.f, alpha);
+    const Col closeInk = mixc(rgba(0xe6e2de), rgba(0xffffff), ch);
     if (!drawIcon(r, 2, ICON_CLOSE,
-                  Rect{closeRect.cx() - 7.f, closeRect.cy() - 7.f, 14.f, 14.f}, rgba(0x11112e),
-                  alpha)) {
-        drawCentered(r, 2, closeRect.cx(), closeRect.cy() - 1.f, "x", 16.f, rgba(0x11112e, alpha));
+                  Rect{closeRect.cx() - 7.f, closeRect.cy() - 7.f, 14.f, 14.f}, closeInk, alpha)) {
+        drawCentered(r, 2, closeRect.cx(), closeRect.cy() - 1.f, "x", 16.f, closeInk, alpha);
     }
     if (alpha > 0.55f) addRegion(RID_WAVE_FILTER_CLEAR, expanded(closeRect, 5.f), CUR_HAND);
 }
@@ -760,7 +761,6 @@ void App::drawWave(Renderer& r) {
     const float coverSize = clampf(H * 0.235f, 136.f, 232.f);
     const float coverTop = H * 0.50f;
     const Rect coverRect{cx - coverSize * 0.5f, coverTop, coverSize, coverSize};
-    waveCoverRect_ = coverRect;
     const float round = waveRound();
     const float pillH = tight ? 50.f : 58.f;
     const float pillW = clampf(mainW * 0.40f, 240.f, 470.f);
@@ -799,11 +799,10 @@ void App::drawWave(Renderer& r) {
     if (wavePillAnim_ > 0.006f) drawWaveSourcePill(r, cx, wavePillAnim_);
 
     // Cover artwork is real Yandex Music imagery, not character art.
-    const float sourceFade = 1.f - expandedAnim_;
     r.addBox(2, Rect{coverRect.x - 1.f, coverRect.y + 13.f, coverRect.w + 2.f, coverRect.h},
-             rgba(0x000000, 0.38f * sourceFade), 20.f);
+             rgba(0x000000, 0.38f), 20.f);
     r.addBox(2, Rect{coverRect.x - 7.f, coverRect.y + 24.f, coverRect.w + 14.f, coverRect.h},
-             rgba(0x000000, 0.22f * sourceFade), 26.f);
+             rgba(0x000000, 0.22f), 26.f);
     if (current_ != coverShownTrack_) {
         coverFadeFrom_ = coverShownTrack_;
         coverShownTrack_ = current_;
@@ -813,10 +812,10 @@ void App::drawWave(Renderer& r) {
         const float revealT = clampf(static_cast<float>((now_ - coverSwapAt_) / 0.38), 0.f, 1.f);
         const float reveal = 0.025f + 0.975f * revealT * revealT * (3.f - 2.f * revealT);
         if (r.hasCoverImage(current_)) {
-            r.addImage(2, coverRect, current_, 13.f, reveal, sourceFade);
+            r.addImage(2, coverRect, current_, 13.f, reveal, 1.f);
         } else {
             r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, reveal,
-                       sourceFade, 0.8f);
+                       1.f, 0.8f);
         }
     } else {
         // When the generated reveal is off, crossfade smoothly from the previous cover.
@@ -827,17 +826,16 @@ void App::drawWave(Renderer& r) {
             const Track& prev = track(previous);
             ensureCover(previous);
             if (r.hasCoverImage(previous)) {
-                r.addImage(2, coverRect, previous, 13.f, 1.f, (1.f - fade) * sourceFade);
+                r.addImage(2, coverRect, previous, 13.f, 1.f, 1.f - fade);
             } else {
-                r.artCover(2, coverRect, prev.art, prev.pal, now_, 13.f, 1.f,
-                           (1.f - fade) * sourceFade, 0.8f);
+                r.artCover(2, coverRect, prev.art, prev.pal, now_, 13.f, 1.f, 1.f - fade, 0.8f);
             }
         }
         if (r.hasCoverImage(current_)) {
-            r.addImage(2, coverRect, current_, 13.f, 1.f, fade * sourceFade);
+            r.addImage(2, coverRect, current_, 13.f, 1.f, fade);
         } else {
-            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, 1.f,
-                       fade * sourceFade, 0.8f);
+            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, 1.f, fade,
+                       0.8f);
         }
     }
     addRegion(RID_WAVE_COVER, coverRect, CUR_HAND);
@@ -866,8 +864,7 @@ void App::drawWave(Renderer& r) {
     addRegion(RID_SHUFFLE, shufRect, CUR_HAND);
 
     // Current-track capsule.
-    r.addShape(2, pillRect, pillH * 0.5f, rgba(0x19191c, 0.9f), rgba(0x101012, 0.92f), 1.f,
-               rgba(0xffffff, 0.065f));
+    r.addShape(2, pillRect, pillH * 0.5f, rgba(0xffffff, 0.09f), rgba(0xffffff, 0.06f));
     const Track& cur = track(current_);
     const double dur = currentDuration();
     const double prog = std::clamp(shownProgress(), 0.0, dur);
@@ -875,8 +872,8 @@ void App::drawWave(Renderer& r) {
     // The capsule itself fills like a progress bar, left to right.
     if (ratio > 0.0002f) {
         const Rect fillRect{pillRect.x + 2.f, pillRect.y + 2.f, pillRect.w - 4.f, pillRect.h - 4.f};
-        r.addFill(2, fillRect, fillRect.h * 0.5f, ratio, rgba(0x9c9da2, 0.28f),
-                  rgba(0x74757b, 0.18f));
+        r.addFill(2, fillRect, fillRect.h * 0.5f, ratio, rgba(0xffffff),
+                  rgba(0xe8e8e8), 0.16f);
     }
     const float pfs = tight ? 14.f : 15.5f;
     const std::string artist = cur.artist.empty() ? std::string("Яндекс Музыка") : cur.artist;
@@ -889,30 +886,46 @@ void App::drawWave(Renderer& r) {
         const float sx = pillRect.cx() - total * 0.5f;
         const std::string first = artist + " — ";
         const float w1 = r.textWidth(first, pfs);
-        r.addText(2, sx, py, first, pfs, rgba(0xb1aeaa));
-        r.addText(2, sx + w1, py, title, pfs, rgba(0xf6f2ec));
+        r.addText(2, sx, py, first, pfs, rgba(0xffffff, 0.70f));
+        r.addText(2, sx + w1, py, title, pfs, rgba(0xffffff));
     } else {
         drawCentered(r, 2, pillRect.cx(), textCY, r.fitText(full, pfs, pillRect.w - 32.f), pfs,
-                     rgba(0xf4f0eb));
+                     rgba(0xffffff, 0.95f));
     }
     const float tfs = 9.2f;
     const float tY = pillRect.y + pillRect.h - 20.f;
     r.addText(2, pillRect.x + 14.f, tY, formatTime(static_cast<int>(std::floor(prog))), tfs,
-              rgba(0xa09d9a));
+              rgba(0xffffff, 0.62f));
     r.addText(2, pillRect.right() - 14.f, tY, formatTime(static_cast<int>(std::lround(dur))), tfs,
-              rgba(0xa09d9a), 2);
+              rgba(0xffffff, 0.62f), 2);
     heroSeekRect_ = pillRect;
     addRegion(RID_SEEK_HERO, heroSeekRect_, CUR_HAND);
 
     // Favorite.
-    drawRoundButton(r, 2, likeRect, RID_LIKE_CURRENT, liked_[current_] != 0,
+    float likePop = 0.f;
+    float likeShake = 0.f;
+    const auto likeAnim = likeAnimAt_.find(current_);
+    if (likeAnim != likeAnimAt_.end()) {
+        const float duration = liked_[current_] != 0 ? 0.38f : 0.46f;
+        const float lp = static_cast<float>((now_ - likeAnim->second) / duration);
+        if (lp >= 0.f && lp < 1.f) {
+            if (liked_[current_] != 0) likePop = std::sin(lp * 3.14159265f);
+            likeShake = std::sin(lp * 6.2831853f * 2.f) * 1.8f * (1.f - lp);
+        }
+    }
+    const Rect likeDraw{likeRect.x - likeRect.w * 0.03f * likePop + likeShake,
+                        likeRect.y - likeRect.h * 0.03f * likePop,
+                        likeRect.w * (1.f + 0.06f * likePop),
+                        likeRect.h * (1.f + 0.06f * likePop)};
+    drawRoundButton(r, 2, likeDraw, RID_LIKE_CURRENT, liked_[current_] != 0,
                     pressedId_ == RID_LIKE_CURRENT);
     {
-        const Col lc = liked_[current_] ? rgba(0xff628f)
+        const Col lc = liked_[current_] ? rgba(0xffffff)
                                         : mixHover(rgba(0xe5e1dc), rgba(0xffffff), RID_LIKE_CURRENT);
+        const float isz = 20.f * (1.f + 0.06f * likePop);
         if (!drawIcon(r, 2, liked_[current_] ? ICON_LIKED : ICON_LIKE,
-                      Rect{likeRect.cx() - 10.f, likeRect.cy() - 10.f, 20.f, 20.f}, lc)) {
-            drawLikeIcon(r, 2, likeRect.cx(), likeRect.cy(), round * 0.18f, current_);
+                      Rect{likeDraw.cx() - isz * 0.5f, likeDraw.cy() - isz * 0.5f, isz, isz}, lc)) {
+            drawLikeIcon(r, 2, likeDraw.cx(), likeDraw.cy(), round * 0.18f, current_);
         }
     }
     addRegion(RID_LIKE_CURRENT, likeRect, CUR_HAND);
@@ -1027,9 +1040,8 @@ void App::drawTrackRow(Renderer& r, int layer, int trackIndex, Rect row, bool na
     }
     {
         const float isz = narrow ? 17.f : 18.f;
-        Col lc = liked_[trackIndex] ? rgba(0xff628f)
-                                    : mixc(rgba(0xc7c3be), rgba(0xffffff), hl);
-        if (liked_[trackIndex]) lc = mixc(lc, rgba(0xffffff), hl * 0.35f);
+        const Col lc = liked_[trackIndex] ? rgba(0xffffff)
+                                          : mixc(rgba(0xc7c3be), rgba(0xffffff), hl);
         if (!drawIcon(r, layer, liked_[trackIndex] ? ICON_LIKED : ICON_LIKE,
                       Rect{likeCX - isz * 0.5f, row.cy() - isz * 0.5f, isz, isz}, lc)) {
             drawLikeIcon(r, layer, likeCX, row.cy(), narrow ? 7.3f : 7.7f, trackIndex);
@@ -1073,8 +1085,8 @@ void App::drawCollection(Renderer& r) {
 
     const float backH = hoverAmt(RID_COLLECTION_BACK);
     const Rect backRect{x, top + 4.f, 30.f, 30.f};
-    r.addShape(1, backRect, 15.f, mixc(rgba(0x232327), rgba(0x343439), backH),
-               mixc(rgba(0x1b1b1f), rgba(0x2a2a2f), backH), 1.f, rgba(0xffffff, 0.06f));
+    drawRoundButton(r, 1, backRect, RID_COLLECTION_BACK, false,
+                    pressedId_ == RID_COLLECTION_BACK);
     if (!drawIcon(r, 1, ICON_ARROW_LEFT,
                   Rect{backRect.cx() - 8.f, backRect.cy() - 8.f, 16.f, 16.f},
                   mixc(rgba(0xd7d3d0), rgba(0xffffff), backH))) {
@@ -1105,15 +1117,15 @@ void App::drawCollection(Renderer& r) {
     const float segW = std::max(r.textWidth("Плитки", switchFont, r.hasBoldUi()),
                                 r.textWidth("Список", switchFont, r.hasBoldUi())) + 34.f;
     const Rect switchRect{x + contentW - segW * 2.f, tabY, segW * 2.f, tabH};
-    r.addShape(1, switchRect, tabH * 0.5f, rgba(0x161619), rgba(0x111113), 1.f,
-               rgba(0xffffff, 0.07f));
+    r.addShape(1, switchRect, tabH * 0.5f, rgba(0xffffff, 0.045f),
+               rgba(0xffffff, 0.03f));
     auto drawViewSegment = [&](float segX, const char* label, int rid, bool active) {
         const float h = hoverAmt(rid);
         if (active) {
-            r.addShape(1, Rect{segX + 3.f, switchRect.y + 3.f, segW - 6.f, switchRect.h - 6.f},
-                       (switchRect.h - 6.f) * 0.5f,
-                       mixc(rgba(0x303035), rgba(0x39393f), h),
-                       mixc(rgba(0x26262b), rgba(0x303035), h), 1.f, rgba(0xffffff, 0.06f));
+            addHazySurface(r, 1, Rect{segX + 3.f, switchRect.y + 3.f, segW - 6.f,
+                                      switchRect.h - 6.f},
+                           (switchRect.h - 6.f) * 0.5f, h, pressedId_ == rid ? 1.f : 0.f, 1.f,
+                           0.035f);
         }
         const Col tc = active ? rgba(0xf4f1ee) : mixc(rgba(0x989491), rgba(0xe4e0db), h);
         r.addText(1, segX + segW * 0.5f,
@@ -1262,10 +1274,9 @@ void App::drawCollection(Renderer& r) {
         r.addText(1, tx, ty, r.fitText(title, titleSizeCard, cardW), titleSizeCard, col, 0, opacity);
     };
     auto drawAddTile = [&](const Rect& cover) {
-        const float h = std::max(hoverAmt(RID_NEW_PLAYLIST), 0.f);
-        const Col bg = mixc(rgba(0x18181b), rgba(0x222225), h);
-        r.addShape(1, cover, 12.f, bg, bg, 1.f, rgba(0xffffff, 0.07f + 0.04f * h));
-        const Col plus = mixc(rgba(0x8d8d92), rgba(0xbdbdc2), h);
+    const float h = std::max(hoverAmt(RID_NEW_PLAYLIST), 0.f);
+    addHazySurface(r, 1, cover, 12.f, h, pressedId_ == RID_NEW_PLAYLIST ? 1.f : 0.f);
+    const Col plus = mixc(rgba(0xc5c1bd), rgba(0xffffff), h);
         r.addBox(1, Rect{cover.cx() - 12.f, cover.cy() - 1.f, 24.f, 2.f}, plus, 1.f);
         r.addBox(1, Rect{cover.cx() - 1.f, cover.cy() - 12.f, 2.f, 24.f}, plus, 1.f);
         addRegion(RID_NEW_PLAYLIST, cover, CUR_HAND);
@@ -1390,8 +1401,6 @@ void App::drawLiked(Renderer& r) {
     const float coverSize = clampf(std::min(contentW * 0.23f, static_cast<float>(height_) * 0.25f),
                                    132.f, 212.f);
     const Rect coverRect{x, top, coverSize, coverSize};
-    r.addBox(1, Rect{coverRect.x - 1.f, coverRect.y + 13.f, coverRect.w + 2.f, coverRect.h},
-             rgba(0x000000, 0.4f), 18.f);
     if (r.hasCoverImage(likedSlot())) {
         r.addImage(1, coverRect, likedSlot(), 12.f, 1.f, 1.f);
     } else {
@@ -1427,16 +1436,10 @@ void App::drawLiked(Renderer& r) {
     r.addShape(1, listenRect, listenH * 0.5f, mixc(lbase1, rgba(0xffff6a), lh),
                mixc(lbase2, rgba(0xffe73e), lh));
     const Col ink = rgba(0x0b0b0c);
-    if (playingThis && audioState_ == AUDIO_LOADING) {
-        static const char spin[] = {'|', '/', '-', '\\'};
-        char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-        drawCentered(r, 1, listenRect.x + 26.f, listenRect.cy(), s, 19.f, ink);
-    } else {
-        if (!drawIcon(r, 1, playingThis ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
-                      Rect{listenRect.x + 18.f, listenRect.cy() - 8.f, 16.f, 16.f}, ink)) {
-            drawCentered(r, 1, listenRect.x + 26.f, listenRect.cy(), playingThis ? "||" : ">",
-                         playingThis ? 16.f : 20.f, ink);
-        }
+    if (!drawIcon(r, 1, playingThis ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
+                  Rect{listenRect.x + 18.f, listenRect.cy() - 8.f, 16.f, 16.f}, ink)) {
+        drawCentered(r, 1, listenRect.x + 26.f, listenRect.cy(), playingThis ? "||" : ">",
+                     playingThis ? 16.f : 20.f, ink);
     }
     r.addText(1, listenRect.x + 48.f, listenRect.cy() - 0.53f * lfs, playingThis ? "Пауза" : "Слушать",
               lfs, ink);
@@ -1524,9 +1527,8 @@ void App::drawLiked(Renderer& r) {
         const bool act = filter_ == i;
         const int cid = RID_FILTER_BASE + i;
         const float ch = hoverAmt(cid);
-        const Col bg = act ? rgba(0x121214) : mixHover(rgba(0x242427), rgba(0x303034), cid);
-        const Col bo = act ? rgba(0xffe500) : rgba(0x000000, 0.f);
-        r.addShape(1, chip, fh * 0.5f, bg, bg, act ? 1.9f : 0.f, bo);
+        addHazySurface(r, 1, chip, fh * 0.5f, ch, pressedId_ == cid ? 1.f : 0.f, 1.f,
+                       act ? 0.035f : 0.f);
         drawCentered(r, 1, chip.cx(), chip.cy(), filters[i], 13.f,
                      act ? rgba(0xffffff) : mixc(rgba(0xf0edf0), rgba(0xffffff), ch));
         addRegion(cid, chip, CUR_HAND);
@@ -1544,9 +1546,8 @@ void App::drawLiked(Renderer& r) {
                      "Измените запрос или сбросьте фильтр", 12.5f, rgba(0x8d8a88));
         const float bw = 206.f;
         const Rect reset{x + contentW * 0.5f - bw * 0.5f, ey + 86.f, bw, 42.f};
-        r.addShape(1, reset, 21.f, mixHover(rgba(0x242427), rgba(0x343438), RID_RESET_LIKED),
-                   mixHover(rgba(0x1c1c1f), rgba(0x2a2a2e), RID_RESET_LIKED), 1.f,
-                   rgba(0xffffff, 0.12f));
+        addHazySurface(r, 1, reset, 21.f, hoverAmt(RID_RESET_LIKED),
+                       pressedId_ == RID_RESET_LIKED ? 1.f : 0.f);
         drawCentered(r, 1, reset.cx(), reset.cy(), "Сбросить фильтры", 13.f, rgba(0xf1edf0));
         addRegion(RID_RESET_LIKED, reset, CUR_HAND);
         maxScroll_ = std::max(0.f, ey + scrollY() + 86.f + 42.f + 50.f -
@@ -1569,8 +1570,7 @@ void App::drawLiked(Renderer& r) {
     {
         const float bh = hoverAmt(RID_LIKED_BACK);
         const Rect backRect{x, 29.f, 30.f, 30.f};
-        r.addShape(2, backRect, 15.f, mixc(rgba(0x232327), rgba(0x343439), bh),
-                   mixc(rgba(0x1b1b1f), rgba(0x2a2a2f), bh), 1.f, rgba(0xffffff, 0.06f));
+        drawRoundButton(r, 2, backRect, RID_LIKED_BACK, false, pressedId_ == RID_LIKED_BACK);
         if (!drawIcon(r, 2, ICON_ARROW_LEFT,
                       Rect{backRect.cx() - 8.f, backRect.cy() - 8.f, 16.f, 16.f},
                       mixc(rgba(0xd7d3d0), rgba(0xffffff), bh))) {
@@ -1606,8 +1606,6 @@ void App::drawPlaylist(Renderer& r) {
     const float coverSize = clampf(std::min(contentW * 0.23f, static_cast<float>(height_) * 0.21f),
                                    124.f, 192.f);
     const Rect coverRect{x, coverTop, coverSize, coverSize};
-    r.addBox(1, Rect{coverRect.x - 1.f, coverRect.y + 13.f, coverRect.w + 2.f, coverRect.h},
-             rgba(0x000000, 0.4f), 18.f);
     if (accountLibraryLoaded_) ensurePlaylistCover(selectedPlaylist_);
     const bool coverReady =
         accountLibraryLoaded_
@@ -1648,12 +1646,8 @@ void App::drawPlaylist(Renderer& r) {
                mixc(rgba(0xffef2b), rgba(0xffff6a), lh),
                mixc(rgba(0xf4d600), rgba(0xffe73e), lh));
     const Col ink = rgba(0x0b0b0c);
-    if (playingThis && audioState_ == AUDIO_LOADING) {
-        static const char spin[] = {'|', '/', '-', '\\'};
-        char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-        drawCentered(r, 1, listenRect.x + 26.f, listenRect.cy(), s, 19.f, ink);
-    } else if (!drawIcon(r, 1, playingThis ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
-                         Rect{listenRect.x + 18.f, listenRect.cy() - 8.f, 16.f, 16.f}, ink)) {
+    if (!drawIcon(r, 1, playingThis ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
+                  Rect{listenRect.x + 18.f, listenRect.cy() - 8.f, 16.f, 16.f}, ink)) {
         drawCentered(r, 1, listenRect.x + 26.f, listenRect.cy(), playingThis ? "||" : ">", 18.f,
                      ink);
     }
@@ -1738,8 +1732,8 @@ void App::drawPlaylist(Renderer& r) {
     {
         const float bh = hoverAmt(RID_PLAYLIST_BACK);
         const Rect backRect{x, 29.f, 30.f, 30.f};
-        r.addShape(2, backRect, 15.f, mixc(rgba(0x232327), rgba(0x343439), bh),
-                   mixc(rgba(0x1b1b1f), rgba(0x2a2a2f), bh), 1.f, rgba(0xffffff, 0.06f));
+        drawRoundButton(r, 2, backRect, RID_PLAYLIST_BACK, false,
+                        pressedId_ == RID_PLAYLIST_BACK);
         if (!drawIcon(r, 2, ICON_ARROW_LEFT,
                       Rect{backRect.cx() - 8.f, backRect.cy() - 8.f, 16.f, 16.f},
                       mixc(rgba(0xd7d3d0), rgba(0xffffff), bh))) {
@@ -1772,87 +1766,87 @@ void App::drawMiniPlayer(Renderer& r) {
 
     const float x0 = bar.x + 20.f;
     const Rect cov{x0, bar.y + 14.f, 46.f, 46.f};
-    miniCoverRect_ = cov;
     ensureCover(current_);
-    const float coverAlpha = 1.f - expandedAnim_;
-    if (r.hasCoverImage(current_)) r.addImage(3, cov, current_, 9.f, 1.f, coverAlpha);
-    else r.artCover(3, cov, track(current_).art, track(current_).pal, now_, 9.f, 1.f, coverAlpha, 0.5f);
+    if (r.hasCoverImage(current_)) r.addImage(3, cov, current_, 9.f, 1.f, 1.f);
+    else r.artCover(3, cov, track(current_).art, track(current_).pal, now_, 9.f, 1.f, 1.f, 0.5f);
     addRegion(RID_MINI_COVER, cov, CUR_HAND);
-    const float textW = clampf((bar.w - 400.f) * 0.34f, 150.f, 280.f);
+
+    const float cy = bar.y + h * 0.5f;
+    const float textW = clampf((bar.w - 430.f) * 0.38f, 140.f, 280.f);
     const float tx = cov.right() + 12.f;
-    r.addText(3, tx, bar.y + 15.f, r.fitText(fullTitle(track(current_)), 14.f, textW), 14.f,
-              rgba(0xf2eef0));
-    r.addText(3, tx, bar.y + 37.f, r.fitText(track(current_).artist, 11.2f, textW), 11.2f,
+    const std::string title = r.fitText(fullTitle(track(current_)), 14.f, textW - 36.f);
+    const float titleW = r.textWidth(title, 14.f);
+    r.addText(3, tx, bar.y + 15.f, title, 14.f, rgba(0xf2eef0));
+    r.addText(3, tx, bar.y + 36.f, r.fitText(track(current_).artist, 11.2f, textW), 11.2f,
               rgba(0x8b8888));
 
-    auto smallHover = [&](const Rect& rr, int id) {
+    auto hoverCircle = [&](const Rect& rr, int id) {
         const float hh = hoverAmt(id);
-        if (hh > 0.01f) r.addBox(3, expanded(rr, 2.f), rgba(0xffffff, 0.06f * hh), rr.w * 0.5f + 2.f);
+        const bool pressed = pressedId_ == id;
+        if (hh > 0.01f || pressed) {
+            const float base = 0.07f + 0.16f * hh + (pressed ? 0.05f : 0.f);
+            r.addShape(3, rr, rr.w * 0.5f, rgba(0xffffff, base + 0.02f), rgba(0xffffff, base));
+        }
         return hh;
     };
-    const float cy = bar.cy();
-    const Rect moreR{tx + textW + 6.f, cy - 17.f, 34.f, 34.f};
-    const float hm = smallHover(moreR, RID_MINI_MORE);
+
+    const Rect moreR{tx + titleW + 4.f, bar.y + 22.f - 16.f, 32.f, 32.f};
+    const float hm = hoverCircle(moreR, RID_MINI_MORE);
     {
         const Col mc = mixc(rgba(0xc5c1bd), rgba(0xffffff), hm);
-        if (!drawIcon(r, 3, ICON_MORE,
-                      Rect{moreR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, mc)) {
+        if (!drawIcon(r, 3, ICON_MORE, Rect{moreR.cx() - 9.f, moreR.cy() - 9.f, 18.f, 18.f}, mc)) {
             drawCentered(r, 3, moreR.cx(), cy, "...", 14.f, mc);
         }
     }
     addRegion(RID_MINI_MORE, moreR, CUR_HAND);
 
-    const float ctrlCX = tx + textW + 78.f;
-    const Rect prevR{ctrlCX - 17.f, cy - 17.f, 34.f, 34.f};
-    const Rect playR{ctrlCX + 52.f - 19.f, cy - 19.f, 38.f, 38.f};
-    const Rect nextR{ctrlCX + 104.f - 17.f, cy - 17.f, 34.f, 34.f};
-    drawRoundButton(r, 3, prevR, RID_MINI_PREV, false, pressedId_ == RID_MINI_PREV);
-    const float hp = hoverAmt(RID_MINI_PREV);
+    const float centerX = bar.x + bw * 0.5f;
+    const float playD = 40.f;
+    const Rect playR{centerX - playD * 0.5f, cy - playD * 0.5f, playD, playD};
+    const Rect prevR{centerX - 42.f - 16.f, cy - 16.f, 32.f, 32.f};
+    const Rect nextR{centerX + 42.f - 16.f, cy - 16.f, 32.f, 32.f};
+    const Rect shufR{centerX - 84.f - 16.f, cy - 16.f, 32.f, 32.f};
+    const Rect repR{centerX + 84.f - 16.f, cy - 16.f, 32.f, 32.f};
+    const Rect likeR{centerX + 126.f - 16.f, cy - 16.f, 32.f, 32.f};
+
     {
-        const Col pc = mixc(rgba(0xc5c1bd), rgba(0xffffff), hp);
-        if (!drawIcon(r, 3, ICON_PREV, Rect{prevR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, pc)) {
-            drawCentered(r, 3, prevR.cx(), cy, "|<", 15.f, pc);
+        const float hs = hoverCircle(shufR, RID_MINI_SHUFFLE);
+        const Col sc = shuffle_ ? mixc(rgba(0xffe500), rgba(0xffffff), hs * 0.45f)
+                                : mixc(rgba(0xc5c1bd), rgba(0xffffff), hs);
+        if (!drawIcon(r, 3, ICON_SHUFFLE, Rect{shufR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, sc)) {
+            drawCentered(r, 3, shufR.cx(), cy, shuffle_ ? "~>" : "~/>", 13.5f, sc);
         }
     }
-    addRegion(RID_MINI_PREV, prevR, CUR_HAND);
+    addRegion(RID_MINI_SHUFFLE, shufR, CUR_HAND);
+
+    auto drawSkip = [&](const Rect& rr, int id, bool isNext) {
+        const float hs = hoverCircle(rr, id);
+        const Col c = pressedId_ == id ? rgba(0xffffff)
+                                       : mixc(rgba(0xc5c1bd), rgba(0xffffff), hs);
+        if (!drawIcon(r, 3, isNext ? ICON_NEXT : ICON_PREV,
+                      Rect{rr.cx() - 9.f, cy - 9.f, 18.f, 18.f}, c)) {
+            drawCentered(r, 3, rr.cx(), cy, isNext ? ">|" : "|<", 15.f, c);
+        }
+        addRegion(id, rr, CUR_HAND);
+    };
+    drawSkip(prevR, RID_MINI_PREV, false);
     drawPlayButton(r, 3, playR, RID_MINI_PLAY, false, 1.08f);
     addRegion(RID_MINI_PLAY, playR, CUR_HAND);
-    drawRoundButton(r, 3, nextR, RID_MINI_NEXT, false, pressedId_ == RID_MINI_NEXT);
-    const float hn = hoverAmt(RID_MINI_NEXT);
+    drawSkip(nextR, RID_MINI_NEXT, true);
+
     {
-        const Col nc = mixc(rgba(0xc5c1bd), rgba(0xffffff), hn);
-        if (!drawIcon(r, 3, ICON_NEXT, Rect{nextR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, nc)) {
-            drawCentered(r, 3, nextR.cx(), cy, ">|", 15.f, nc);
+        const float hr = hoverCircle(repR, RID_MINI_REPEAT);
+        const Col rc = repeatTrack_ ? mixc(rgba(0xffe500), rgba(0xffffff), hr * 0.45f)
+                                    : mixc(rgba(0xc5c1bd), rgba(0xffffff), hr);
+        if (!drawIcon(r, 3, ICON_REPEAT, Rect{repR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, rc)) {
+            drawCentered(r, 3, repR.cx(), cy, "R", 13.5f, rc);
         }
     }
-    addRegion(RID_MINI_NEXT, nextR, CUR_HAND);
+    addRegion(RID_MINI_REPEAT, repR, CUR_HAND);
 
-    const float seekStart = nextR.right() + 22.f;
-    const float seekEnd = std::max(seekStart + 100.f, bar.right() - 66.f);
-    const Rect sk{seekStart, bar.y + 32.f, seekEnd - seekStart, 4.f};
-    const double dur = currentDuration();
-    const double prog = std::clamp(shownProgress(), 0.0, dur);
-    const float ratio = dur > 0.0 ? static_cast<float>(prog / dur) : 0.f;
-    r.addBox(3, sk, rgba(0xffffff, 0.15f), 2.f);
-    if (ratio > 0.0002f) {
-        r.addFill(3, sk, 2.f, ratio, rgba(0xd4d5d8, 0.86f), rgba(0xd4d5d8, 0.86f));
-    }
-    const float thumb = drag_ == DRAG_SEEK_MINI ? 5.5f : 4.f;
-    const float thumbX = sk.x + thumb + (sk.w - 2.f * thumb) * ratio;
-    r.addBox(3, Rect{thumbX - thumb, sk.y + 2.f - thumb, thumb * 2.f, thumb * 2.f},
-             rgba(0xf0f0f2), thumb);
-    miniSeekRect_ = Rect{sk.x - 4.f, bar.y + 22.f, sk.w + 8.f, 22.f};
-    addRegion(RID_MINI_SEEK, miniSeekRect_, CUR_HAND);
-    r.addText(3, sk.x, bar.y + 43.f, formatTime(static_cast<int>(std::floor(prog))), 9.5f,
-              rgba(0x7e7b7e));
-    r.addText(3, sk.right(), bar.y + 43.f, formatTime(static_cast<int>(std::lround(dur))), 9.5f,
-              rgba(0x7e7b7e), 2);
-
-    const Rect likeR{bar.right() - 46.f, cy - 17.f, 34.f, 34.f};
-    const float hl = smallHover(likeR, RID_MINI_LIKE);
-    (void)hl;
     {
-        const Col lc = liked_[current_] ? rgba(0xff628f)
+        const float hl = hoverCircle(likeR, RID_MINI_LIKE);
+        const Col lc = liked_[current_] ? rgba(0xffffff)
                                         : mixc(rgba(0xc5c1bd), rgba(0xffffff), hl);
         if (!drawIcon(r, 3, liked_[current_] ? ICON_LIKED : ICON_LIKE,
                       Rect{likeR.cx() - 8.5f, cy - 8.5f, 17.f, 17.f}, lc)) {
@@ -1860,17 +1854,41 @@ void App::drawMiniPlayer(Renderer& r) {
         }
     }
     addRegion(RID_MINI_LIKE, likeR, CUR_HAND);
+
+    const Rect volR{bar.right() - 16.f - 32.f, cy - 16.f, 32.f, 32.f};
+    volumeButtonRect_ = volR;
+    {
+        const float hv = hoverCircle(volR, RID_MINI_VOLUME);
+        const Col vc = mixc(rgba(volume_ <= 0.001f ? 0x8e8b8d : 0xc5c1bd), rgba(0xffffff), hv);
+        if (!drawIcon(r, 3, volume_ <= 0.001f ? ICON_VOLUME_OFF : ICON_VOLUME,
+                      Rect{volR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, vc)) {
+            drawMultiline(r, 3, volR.cx(), cy,
+                          {"   /|", "  / |", " /  |))", "/___|))"}, 8.4f, 7.7f, vc);
+        }
+    }
+    addRegion(RID_MINI_VOLUME, volR, CUR_HAND);
+
+    const Rect sk{bar.x + 20.f, bar.y + h - 5.f, bar.w - 40.f, 3.f};
+    const double dur = currentDuration();
+    const double prog = std::clamp(shownProgress(), 0.0, dur);
+    const float ratio = dur > 0.0 ? static_cast<float>(prog / dur) : 0.f;
+    r.addBox(3, sk, rgba(0xffffff, 0.08f), 1.5f);
+    if (ratio > 0.0002f) {
+        r.addFill(3, sk, 1.5f, ratio, rgba(0xffffff), rgba(0xffffff), 0.34f);
+    }
+    miniSeekRect_ = Rect{sk.x - 4.f, bar.y + h - 14.f, sk.w + 8.f, 14.f};
+    addRegion(RID_MINI_SEEK, miniSeekRect_, CUR_HAND);
 }
 
 void App::drawExpandedPlayer(Renderer& r) {
     const float t = clampf(expandedAnim_, 0.f, 1.f);
-    const float anim = t * t * (3.f - 2.f * t);
+    const float anim = 1.f - std::pow(1.f - t, 3.f);
     if (anim <= 0.003f) return;
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
+    const float slideY = (1.f - anim) * H;
     const int layer = 5;
     const int controlLayer = 6;
-    r.setGlobalAlpha(anim);
     addRegion(RID_EXPANDED_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
 
     ensureCover(current_);
@@ -1913,24 +1931,20 @@ void App::drawExpandedPlayer(Renderer& r) {
                                clampf(0.22f + 0.10f * mx, 0.22f, 0.33f));
     const Col bgBottom = hsvColor(hue, clampf(sat * 1.15f + 0.02f, 0.f, 0.52f),
                                   clampf(0.10f + 0.06f * mx, 0.10f, 0.17f));
-    r.addShape(layer, Rect{0.f, 0.f, W, H}, 0.f, bgTop, bgBottom);
+    r.addShape(layer, Rect{0.f, slideY, W, H}, 0.f, bgTop, bgBottom);
 
     const float coverSize =
         clampf(std::min(W * 0.34f, H * 0.50f), 200.f, 440.f);
     const float coverX = (W - coverSize) * 0.5f;
-    const float coverY = std::max(70.f, H * 0.19f);
+    const float coverY = std::max(70.f, H * 0.19f) + slideY;
     const Rect cover{coverX, coverY, coverSize, coverSize};
     expandedCoverRect_ = cover;
-    Rect source = expandedFromRect_;
-    if (source.w <= 1.f || source.h <= 1.f) source = cover;
-    const Rect drawnCover{lerpf(source.x, cover.x, anim), lerpf(source.y, cover.y, anim),
-                          lerpf(source.w, cover.w, anim), lerpf(source.h, cover.h, anim)};
-    const float coverRadius = lerpf(9.f, 14.f, anim);
+    const float coverRadius = 14.f;
     if (coverAnimationEnabled_) {
         if (r.hasCoverImage(current_)) {
-            r.addImage(layer, drawnCover, current_, coverRadius, reveal, 1.f);
+            r.addImage(layer, cover, current_, coverRadius, reveal, 1.f);
         } else {
-            r.artCover(layer, drawnCover, track(current_).art, track(current_).pal, now_,
+            r.artCover(layer, cover, track(current_).art, track(current_).pal, now_,
                        coverRadius, reveal, 1.f, 0.8f);
         }
     } else {
@@ -1939,17 +1953,17 @@ void App::drawExpandedPlayer(Renderer& r) {
             const Track& prev = track(previous);
             ensureCover(previous);
             if (r.hasCoverImage(previous)) {
-                r.addImage(layer, drawnCover, previous, coverRadius, 1.f, 1.f - fade);
+                r.addImage(layer, cover, previous, coverRadius, 1.f, 1.f - fade);
             } else {
-                r.artCover(layer, drawnCover, prev.art, prev.pal, now_, coverRadius, 1.f,
+                r.artCover(layer, cover, prev.art, prev.pal, now_, coverRadius, 1.f,
                            1.f - fade, 0.8f);
             }
         }
         const float currentAlpha = hasPrevious ? fade : 1.f;
         if (r.hasCoverImage(current_)) {
-            r.addImage(layer, drawnCover, current_, coverRadius, 1.f, currentAlpha);
+            r.addImage(layer, cover, current_, coverRadius, 1.f, currentAlpha);
         } else {
-            r.artCover(layer, drawnCover, track(current_).art, track(current_).pal, now_,
+            r.artCover(layer, cover, track(current_).art, track(current_).pal, now_,
                        coverRadius, 1.f, currentAlpha, 0.8f);
         }
     }
@@ -1969,22 +1983,22 @@ void App::drawExpandedPlayer(Renderer& r) {
     const float ratio = dur > 0.0 ? static_cast<float>(prog / dur) : 0.f;
     const Rect sk{cover.x, cover.bottom() + 92.f, cover.w, 4.f};
     expandedSeekRect_ = Rect{sk.x, sk.y - 10.f, sk.w, sk.h + 20.f};
-    r.addBox(layer, sk, rgba(0xffffff, 0.18f), 2.f);
+    r.addBox(layer, sk, rgba(0xffffff, 0.09f), 2.f);
     if (ratio > 0.0002f) {
-        r.addFill(layer, sk, 2.f, ratio, rgba(0xffffff, 0.94f), rgba(0xffffff, 0.78f));
+        r.addFill(layer, sk, 2.f, ratio, rgba(0xffffff), rgba(0xe8e8e8), 0.38f);
     }
     const float knobX = sk.x + sk.w * ratio;
-    r.addBox(layer, Rect{knobX - 4.5f, sk.cy() - 4.5f, 9.f, 9.f}, rgba(0xffffff, 0.96f), 4.5f);
+    r.addBox(layer, Rect{knobX - 4.f, sk.cy() - 4.f, 8.f, 8.f}, rgba(0xffffff, 0.72f), 4.f);
     if (expandedOpen_) {
         addRegion(RID_EXPANDED_SEEK, expandedSeekRect_, CUR_HAND);
     }
     const float timeY = sk.y + sk.h + 9.f;
     r.addText(layer, sk.x, timeY, formatTime(static_cast<int>(std::floor(prog))), 10.5f,
-              rgba(0xbdb9b5, 0.78f));
+              rgba(0xffffff, 0.56f));
     r.addText(layer, sk.right(), timeY, formatTime(static_cast<int>(std::lround(dur))), 10.5f,
-              rgba(0xbdb9b5, 0.78f), 2);
+              rgba(0xffffff, 0.56f), 2);
 
-    const Rect closeRect{W - 42.f - 46.f, clampf(H * 0.065f, 24.f, 58.f), 46.f, 46.f};
+    const Rect closeRect{W - 42.f - 46.f, clampf(H * 0.065f, 24.f, 58.f) + slideY, 46.f, 46.f};
     drawRoundButton(r, layer, closeRect, RID_EXPANDED_CLOSE, false,
                     pressedId_ == RID_EXPANDED_CLOSE);
     {
@@ -1997,22 +2011,31 @@ void App::drawExpandedPlayer(Renderer& r) {
     }
     if (expandedOpen_) addRegion(RID_EXPANDED_CLOSE, closeRect, CUR_HAND);
 
+    const Rect volRect{42.f, closeRect.y, 46.f, 46.f};
+    drawRoundButton(r, layer, volRect, RID_EXPANDED_VOLUME, false,
+                    pressedId_ == RID_EXPANDED_VOLUME);
+    {
+        const float h = hoverAmt(RID_EXPANDED_VOLUME);
+        const Col vc = mixc(rgba(volume_ <= 0.001f ? 0x7b7774 : 0xe6e2dd), rgba(0xffffff), h);
+        if (!drawIcon(r, layer, volume_ <= 0.001f ? ICON_VOLUME_OFF : ICON_VOLUME,
+                      Rect{volRect.cx() - 10.f, volRect.cy() - 10.f, 20.f, 20.f}, vc)) {
+            drawMultiline(r, layer, volRect.cx(), volRect.cy(),
+                          {"   /|", "  / |", " /  |))", "/___|))"}, 9.f, 8.2f, vc);
+        }
+    }
+    if (expandedOpen_) {
+        addRegion(RID_EXPANDED_VOLUME, volRect, CUR_HAND);
+        volumeButtonRect_ = volRect;
+    } else {
+        volumeButtonRect_ = Rect{};
+    }
+
     const float controls = easeOutCubic(clampf(expandedControlsAnim_, 0.f, 1.f));
     if (expandedOpen_ && controls > 0.02f) {
         r.addShape(controlLayer, cover, 14.f, rgba(0x000000, 0.34f * controls),
                    rgba(0x000000, 0.50f * controls));
         auto glass = [&](const Rect& rr, int rid) {
-            const float h = hoverAmt(rid);
-            Col top = mixc(rgba(0x1d1d21), rgba(0x3b3b42), h);
-            Col bot = mixc(rgba(0x0d0d10), rgba(0x25252a), h);
-            top.a = controls;
-            bot.a = controls;
-            if (pressedId_ == rid) {
-                top = brighten(top, 0.85f);
-                bot = brighten(bot, 0.85f);
-            }
-            r.addShape(controlLayer, rr, rr.w * 0.5f, top, bot, 1.f,
-                       rgba(0xffffff, (0.10f + 0.12f * h) * controls));
+            drawRoundButton(r, controlLayer, rr, rid, false, pressedId_ == rid, controls);
             addRegion(rid, rr, CUR_HAND);
         };
 
@@ -2041,7 +2064,7 @@ void App::drawExpandedPlayer(Renderer& r) {
             const float h = hoverAmt(RID_EXPANDED_LIKE);
             const bool liked = liked_[current_] != 0;
             const Col ic =
-                mixc(liked ? rgba(0xff628f) : rgba(0xe7e3de), rgba(0xffffff), h);
+                mixc(liked ? rgba(0xffffff) : rgba(0xe7e3de), rgba(0xffffff), h);
             if (!drawIcon(r, controlLayer, liked ? ICON_LIKED : ICON_LIKE,
                           Rect{likeR.cx() - 10.f, likeR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
                 drawHeart(r, controlLayer, likeR.cx(), likeR.cy(), 8.5f, liked, ic, controls);
@@ -2077,21 +2100,8 @@ void App::drawExpandedPlayer(Renderer& r) {
             }
         }
         {
-            const float h = hoverAmt(RID_EXPANDED_PLAY);
-            const Col top = alpha(mixc(rgba(0xffef2b), rgba(0xffff6a), h), controls);
-            const Col bot = alpha(mixc(rgba(0xf4d600), rgba(0xffe73e), h), controls);
-            r.addShape(controlLayer, playR, playR.w * 0.5f, top, bot);
+            drawPlayButton(r, controlLayer, playR, RID_EXPANDED_PLAY, false, 0.82f, controls);
             addRegion(RID_EXPANDED_PLAY, playR, CUR_HAND);
-            const Col ink = rgba(0x0b0b0c);
-            if (playing_ && audioState_ == AUDIO_LOADING) {
-                static const char spin[] = {'|', '/', '-', '\\'};
-                char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-                drawCentered(r, controlLayer, playR.cx(), playR.cy(), s, 24.f, ink, controls);
-            } else if (!drawIcon(r, controlLayer, playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
-                                 Rect{playR.cx() - 13.f, playR.cy() - 13.f, 26.f, 26.f}, ink, controls)) {
-                drawCentered(r, controlLayer, playR.cx(), playR.cy(), playing_ ? "||" : ">", 24.f,
-                             ink, controls);
-            }
         }
     }
     r.setGlobalAlpha(1.f);
@@ -2124,11 +2134,13 @@ void App::drawUpdateButton(Renderer& r) {
     const float press = pressedId_ == RID_UPDATE_BUTTON ? 0.86f : 1.f;
     r.addShape(2, Rect{rect.x + 1.f, rect.y + 5.f, rect.w, rect.h}, bh * 0.5f,
                rgba(0x000000, 0.34f), rgba(0x000000, 0.34f));
-    Col top = busy ? rgba(0x2a2a2f) : brighten(mixc(rgba(0xffef2b), rgba(0xffff72), hover), press);
-    Col bottomCol =
-        busy ? rgba(0x1e1e22) : brighten(mixc(rgba(0xf4d600), rgba(0xffe73e), hover), press);
-    r.addShape(2, rect, bh * 0.5f, top, bottomCol, 1.f,
-               busy ? rgba(0xffffff, 0.12f) : rgba(0xffffff, 0.32f));
+    if (busy) {
+        addHazySurface(r, 2, rect, bh * 0.5f, 0.f, 0.f, 0.65f);
+    } else {
+        const Col top = brighten(mixc(rgba(0xffef2b), rgba(0xffff72), hover), press);
+        const Col bottomCol = brighten(mixc(rgba(0xf4d600), rgba(0xffe73e), hover), press);
+        r.addShape(2, rect, bh * 0.5f, top, bottomCol);
+    }
     const std::string label = updatePhase_ == UPDATE_AVAILABLE
                                   ? "Обновить"
                                   : updatePhase_ == UPDATE_DOWNLOADING ? "Загрузка…"
@@ -2139,38 +2151,37 @@ void App::drawUpdateButton(Renderer& r) {
 }
 
 void App::drawVolumePopover(Renderer& r) {
-    if (screen_ != SCR_WAVE || volumeAnim_ <= 0.004f) return;
+    if (volumeAnim_ <= 0.004f || volumeButtonRect_.w <= 1.f) return;
     const float anim = easeOutCubic(clampf(volumeAnim_, 0.f, 1.f));
-    if (volumeOpen_) {
-        addRegion(RID_VOL_DISMISS,
-                  Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)}, CUR_ARROW);
-    }
-    const float popW = 44.f;
-    const float popH = 164.f;
+    const float popW = 46.f;
+    const float popH = 180.f;
     const float px = clampf(volumeButtonRect_.cx() - popW * 0.5f, sidebarW() + 12.f,
                             static_cast<float>(width_) - popW - 12.f);
     const bool below = volumeButtonRect_.y - 12.f - popH < 12.f;
-    float py = below ? volumeButtonRect_.bottom() + 12.f : volumeButtonRect_.y - 12.f - popH;
-    py += (below ? -1.f : 1.f) * (1.f - anim) * 8.f;
-    const Rect pop{px, py, popW, popH};
-    r.addBox(4, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.35f * anim), 22.f);
-    r.addShape(4, pop, popW * 0.5f, rgba(0x1e1e22, 0.98f * anim), rgba(0x121214, 0.98f * anim),
-               1.3f, rgba(0xffffff, 0.30f * anim));
-    if (volumeOpen_) addRegion(0, pop, CUR_ARROW);
-    const Rect track{pop.x + pop.w * 0.5f - 2.f, pop.y + 18.f, 4.f, pop.h - 36.f};
-    r.addBox(4, track, rgba(0xffffff, 0.20f * anim), 2.f);
+    const float py = below ? volumeButtonRect_.bottom() + 12.f : volumeButtonRect_.y - 12.f - popH;
+    volumePopoverRect_ = Rect{px, py, popW, popH};
+    const Rect pop{px, py + (below ? -1.f : 1.f) * (1.f - anim) * 6.f, popW, popH};
+    r.addBox(9, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.22f * anim),
+             popW * 0.5f);
+    r.addShape(9, pop, popW * 0.5f, rgba(0x1c1c1f, 0.74f * anim),
+               rgba(0x111113, 0.72f * anim));
+    if (volumeOpen_) addRegion(0, volumePopoverRect_, CUR_ARROW);
+    const Rect track{pop.x + pop.w * 0.5f - 3.f, pop.y + 20.f, 6.f, pop.h - 40.f};
+    r.addBox(9, track, rgba(0xffffff, 0.10f * anim), 3.f);
     const float fillH = track.h * clampf(volume_, 0.f, 1.f);
     if (fillH > 1.f) {
-        r.addBox(4, Rect{track.x, track.y + track.h - fillH, track.w, fillH},
-                 rgba(0xf4f2ef, 0.96f * anim), 2.f);
-        const float knob = 9.f;
-        r.addBox(4, Rect{track.x + track.w * 0.5f - knob * 0.5f,
+        r.addBox(9, Rect{track.x, track.y + track.h - fillH, track.w, fillH},
+                 rgba(0xffffff, 0.38f * anim), 3.f);
+        const float knob = 12.f;
+        r.addBox(9, Rect{track.x + track.w * 0.5f - knob * 0.5f,
                          track.y + track.h - fillH - knob * 0.5f, knob, knob},
-                 rgba(0xf4f2ef, 0.98f * anim), knob * 0.5f);
+                 rgba(0xffffff, 0.72f * anim), knob * 0.5f);
     }
     volumeSliderRect_ = track;
     if (volumeOpen_) {
-        addRegion(RID_VOL_SLIDER, Rect{pop.x + 4.f, pop.y + 6.f, pop.w - 8.f, pop.h - 12.f},
+        addRegion(RID_VOL_SLIDER,
+                  Rect{volumePopoverRect_.x + 4.f, volumePopoverRect_.y + 6.f,
+                       volumePopoverRect_.w - 8.f, volumePopoverRect_.h - 12.f},
                   CUR_HAND);
     }
 }
@@ -2189,8 +2200,8 @@ void App::drawLikedMenu(Renderer& r) {
     if (my + mh > static_cast<float>(height_) - 82.f) my = likedMoreRect_.y - mh - 8.f;
     if (my < 8.f) my = 8.f;
     const Rect menu{mx, my, mw, mh};
-    r.addBox(4, Rect{menu.x + 2.f, menu.y + 5.f, menu.w, menu.h}, rgba(0x000000, 0.36f), 14.f);
-    r.addShape(4, menu, 14.f, rgba(0x232326), rgba(0x1a1a1d), 1.f, rgba(0xffffff, 0.10f));
+    r.addBox(4, Rect{menu.x + 2.f, menu.y + 5.f, menu.w, menu.h}, rgba(0x000000, 0.32f), 14.f);
+    r.addShape(4, menu, 14.f, rgba(0x1a1a1c, 0.84f), rgba(0x121214, 0.82f));
     addRegion(0, menu, CUR_ARROW);
     const char* labels[3] = {"Слушать с начала", "Перемешать плейлист", "Скачать список"};
     const int ids[3] = {RID_MENU_RESTART, RID_MENU_SHUFFLE, RID_MENU_DOWNLOAD};
@@ -2198,7 +2209,7 @@ void App::drawLikedMenu(Renderer& r) {
         const Rect ir{menu.x + pad, menu.y + pad + static_cast<float>(i) * itemH, menu.w - pad * 2.f,
                       itemH};
         const float h = hoverAmt(ids[i]);
-        if (h > 0.01f) r.addBox(4, ir, rgba(0xffffff, 0.08f * h), 9.f);
+        addHazySurface(r, 4, ir, 8.f, h, pressedId_ == ids[i] ? 1.f : 0.f);
         r.addText(4, ir.x + 12.f, ir.cy() - 0.53f * 13.2f, labels[i], 13.2f, rgba(0xf0edf0));
         addRegion(ids[i], ir, CUR_HAND);
     }
@@ -2285,10 +2296,8 @@ void App::drawSettings(Renderer& r) {
                 const bool isActive = active[g] == oi;
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
-                Col bg = isActive ? mixc(rgba(0x2e2b1f), rgba(0x3a3520), hov)
-                                  : mixc(rgba(0x262629), rgba(0x35353a), hov);
-                if (press > 0.f) bg = brighten(bg, 0.86f);
-                r.addShape(6, chip, chipH * 0.5f, bg, bg, isActive ? 1.7f : 0.f, rgba(0xffe500));
+                addHazySurface(r, 6, chip, chipH * 0.5f, hov, press, 1.f,
+                               isActive ? 0.035f : 0.f);
                 drawCentered(r, 6, chip.cx(), chip.cy(), opts[oi], 13.f,
                              isActive ? rgba(0xfff09a) : rgba(0xf1eef0));
                 addRegion(rid, chip, CUR_HAND);
@@ -2305,9 +2314,8 @@ void App::drawSettings(Renderer& r) {
                 const int rid = RID_PREF_BASE + g * 8 + oi;
                 const bool isActive = active[g] == oi;
                 const float hov = hoverAmt(rid);
-                Col bg = isActive ? mixc(rgba(0x2c291f), rgba(0x39341f), hov)
-                                  : mixc(rgba(0x242427), rgba(0x303034), hov);
-                r.addShape(6, tile, 15.f, bg, bg, isActive ? 1.8f : 0.f, rgba(0xffe500));
+                addHazySurface(r, 6, tile, 15.f, hov, pressedId_ == rid ? 1.f : 0.f, 1.f,
+                               isActive ? 0.04f : 0.f);
                 if (oi == 0 &&
                     drawIcon(r, 6, ICON_LIKED,
                              Rect{tile.cx() - 16.f, ty + 15.f, 32.f, 32.f}, rgba(0xff5f6c))) {
@@ -2350,10 +2358,7 @@ void App::drawSettings(Renderer& r) {
                 const float ro = orb * 0.5f + 4.5f;
                 if (isActive || hov > 0.02f) {
                     r.addBox(6, Rect{ccx - ro, orbY + orb * 0.5f - ro, ro * 2.f, ro * 2.f},
-                             isActive ? rgba(0xffe500) : rgba(0xffffff, 0.22f * hov), ro);
-                    r.addBox(6, Rect{ccx - ro + 2.3f, orbY + orb * 0.5f - ro + 2.3f, (ro - 2.3f) * 2.f,
-                                     (ro - 2.3f) * 2.f},
-                             rgba(0x18181b), ro - 2.3f);
+                             rgba(0xffffff, isActive ? 0.16f : 0.10f * hov), ro);
                 }
                 drawMoodOrb(r, 6, Rect{ccx - orb * 0.5f, orbY, orb, orb}, oi, 1.f);
                 drawCentered(r, 6, ccx, orbY + orb + 14.f, opts[oi], 12.f,
@@ -2417,8 +2422,7 @@ void App::drawGeneralSettings(Renderer& r) {
         {
             const Rect row{bx, y, bw, 64.f};
             const float h = hoverAmt(RID_SETTINGS_BRIGHTNESS);
-            r.addShape(6, row, 12.f, mixc(rgba(0x222226), rgba(0x303035), h),
-                       mixc(rgba(0x1c1c20), rgba(0x28282c), h), 1.f, rgba(0xffffff, 0.07f));
+            addHazySurface(r, 6, row, 12.f, h, 0.f);
             r.addText(6, bx + 16.f, y + 13.f, "Яркость", 14.f, rgba(0xf1edf0));
             const std::string value = std::to_string(appBrightness_) + "%";
             const float valueW = r.textWidth(value, 13.f);
@@ -2442,8 +2446,7 @@ void App::drawGeneralSettings(Renderer& r) {
         auto toggleRow = [&](const std::string& label, bool value, int rid) {
         const Rect row{bx, y, bw, 48.f};
         const float h = hoverAmt(rid);
-        r.addShape(6, row, 12.f, mixc(rgba(0x222226), rgba(0x303035), h),
-                   mixc(rgba(0x1c1c20), rgba(0x28282c), h), 1.f, rgba(0xffffff, 0.07f));
+        addHazySurface(r, 6, row, 12.f, h, pressedId_ == rid ? 1.f : 0.f);
         r.addText(6, bx + 16.f, y + 14.f, label, 14.f, rgba(0xf1edf0));
         const Col sc = value ? rgba(0xffe500) : rgba(0x85817f);
         const float sw = r.textWidth(value ? "Вкл" : "Выкл", 13.f);
@@ -2480,8 +2483,9 @@ void App::drawGeneralSettings(Renderer& r) {
     {
         const Rect autoR{bx, y, 50.f, 30.f};
         const bool active = waveFixedHue_ < 0.f;
-        r.addShape(6, autoR, 15.f, active ? rgba(0x2e2b1f) : rgba(0x232327),
-                   active ? rgba(0x2e2b1f) : rgba(0x1b1b1f), active ? 1.7f : 0.f, rgba(0xffe500));
+        addHazySurface(r, 6, autoR, 15.f, hoverAmt(RID_SETTINGS_SWATCH_BASE),
+                       pressedId_ == RID_SETTINGS_SWATCH_BASE ? 1.f : 0.f, 1.f,
+                       active ? 0.035f : 0.f);
         drawCentered(r, 6, autoR.cx(), autoR.cy(), "Авто", 12.f,
                      active ? rgba(0xfff09a) : rgba(0xe6e2de));
         addRegion(RID_SETTINGS_SWATCH_BASE, expanded(autoR, 4.f), CUR_HAND);
@@ -2489,8 +2493,11 @@ void App::drawGeneralSettings(Renderer& r) {
             const Rect sw{bx + 60.f + static_cast<float>(i) * 38.f, y + 2.f, 26.f, 26.f};
             const bool on = waveFixedHue_ >= 0.f && std::fabs(waveFixedHue_ - swatchHues[i]) < 1.f;
             const Col c = hueSwatch(swatchHues[i]);
-            r.addShape(6, sw, 13.f, c, c, on ? 2.4f : 0.f, rgba(0xffffff));
-            if (on) r.addOutline(6, expanded(sw, 4.f), 17.f, rgba(0xffe500), 1.4f);
+            const float hsw = hoverAmt(RID_SETTINGS_SWATCH_BASE + 1 + i);
+            if (on || hsw > 0.01f) {
+                r.addBox(6, expanded(sw, 4.f), rgba(0xffffff, on ? 0.18f : 0.10f * hsw), 17.f);
+            }
+            r.addShape(6, sw, 13.f, c, c);
             addRegion(RID_SETTINGS_SWATCH_BASE + 1 + i, expanded(sw, 5.f), CUR_HAND);
         }
     }
@@ -2520,8 +2527,7 @@ void App::drawGeneralSettings(Renderer& r) {
                        mixc(rgba(0xf4d600), rgba(0xffe73e), h));
             drawCentered(r, 6, b.cx(), b.cy(), label, 13.5f, rgba(0x0b0b0c));
         } else {
-            r.addShape(6, b, 21.f, mixc(rgba(0x242427), rgba(0x343438), h),
-                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            addHazySurface(r, 6, b, 21.f, h, pressedId_ == rid ? 1.f : 0.f);
             drawCentered(r, 6, b.cx(), b.cy(), label, 13.5f, rgba(0xf1edf0));
         }
         addRegion(rid, b, CUR_HAND);
@@ -2563,12 +2569,10 @@ void App::drawGeneralSettings(Renderer& r) {
             drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0x0b0b0c));
             addRegion(RID_UPDATE_BUTTON, updateRect, CUR_HAND);
         } else if (checking || busy) {
-            r.addShape(6, updateRect, 20.f, rgba(0x232327), rgba(0x1c1c1f), 1.f,
-                       rgba(0xffffff, 0.08f));
+            addHazySurface(r, 6, updateRect, 20.f, 0.f, 0.f, 0.5f);
             drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0x9d9997));
         } else {
-            r.addShape(6, updateRect, 20.f, mixc(rgba(0x242427), rgba(0x343438), h),
-                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            addHazySurface(r, 6, updateRect, 20.f, h, pressedId_ == rid ? 1.f : 0.f);
             drawCentered(r, 6, updateRect.cx(), updateRect.cy(), label, 13.5f, rgba(0xf1edf0));
             addRegion(RID_SETTINGS_CHECK_UPDATES, updateRect, CUR_HAND);
         }
@@ -2618,9 +2622,9 @@ void App::drawAuth(Renderer& r) {
                       std::max(80.f, tw - copyW - 12.f));
         const float ch = hoverAmt(RID_AUTH_COPY_CODE);
         const bool copied = now_ - authCopiedAt_ < 1.6;
-        r.addShape(8, copyRect, copyH * 0.5f, mixc(rgba(0x27272b), rgba(0x36363b), ch),
-                   mixc(rgba(0x1f1f23), rgba(0x2c2c31), ch), 1.f,
-                   copied ? rgba(0xffe500, 0.85f) : rgba(0xffffff, 0.10f));
+        addHazySurface(r, 8, copyRect, copyH * 0.5f, ch,
+                       pressedId_ == RID_AUTH_COPY_CODE ? 1.f : 0.f, 1.f,
+                       copied ? 0.035f : 0.f);
         drawCentered(r, 8, copyRect.cx(), copyRect.cy(), copied ? "Скопировано" : "Скопировать",
                      12.5f, copied ? rgba(0xffe500) : rgba(0xf1edf0));
         addRegion(RID_AUTH_COPY_CODE, copyRect, CUR_HAND);
@@ -2647,8 +2651,7 @@ void App::drawAuth(Renderer& r) {
     {
         const Rect b{tx, by, tw, bh};
         const float h = hoverAmt(RID_AUTH_PASTE);
-        r.addShape(8, b, bh * 0.5f, mixc(rgba(0x27272b), rgba(0x36363b), h),
-                   mixc(rgba(0x1f1f23), rgba(0x2c2c31), h), 1.f, rgba(0xffffff, 0.09f));
+        addHazySurface(r, 8, b, bh * 0.5f, h, pressedId_ == RID_AUTH_PASTE ? 1.f : 0.f);
         drawCentered(r, 8, b.cx(), b.cy(), "Вставить токен из буфера", 14.5f, rgba(0xf1edf0));
         addRegion(RID_AUTH_PASTE, b, CUR_HAND);
         by += bh + 8.f;
@@ -2656,8 +2659,7 @@ void App::drawAuth(Renderer& r) {
     if (hasInstalledSession_) {
         const Rect b{tx, by, tw, bh};
         const float h = hoverAmt(RID_AUTH_IMPORT);
-        r.addShape(8, b, bh * 0.5f, mixc(rgba(0x27272b), rgba(0x36363b), h),
-                   mixc(rgba(0x1f1f23), rgba(0x2c2c31), h), 1.f, rgba(0xffffff, 0.09f));
+        addHazySurface(r, 8, b, bh * 0.5f, h, pressedId_ == RID_AUTH_IMPORT ? 1.f : 0.f);
         drawCentered(r, 8, b.cx(), b.cy(), "Импортировать вход из Яндекс Музыки", 14.5f,
                      rgba(0xf1edf0));
         addRegion(RID_AUTH_IMPORT, b, CUR_HAND);
@@ -2725,8 +2727,8 @@ void App::drawWaveSearch(Renderer& r) {
     const int shown = std::min(maxRows, std::max(0, n - waveSearchScroll_));
     const float ph = n == 0 ? 62.f : static_cast<float>(shown) * rowH + 16.f;
     r.setGlobalAlpha(searchFade);
-    r.addShape(3, Rect{bx, py, bw, ph}, 16.f, rgba(0x151518, 0.97f), rgba(0x101013, 0.97f), 1.1f,
-               rgba(0xffffff, 0.08f));
+    r.addShape(3, Rect{bx, py, bw, ph}, 16.f, rgba(0x1a1a1c, 0.84f),
+               rgba(0x121214, 0.82f));
     addRegion(RID_TRACK_MENU_BLOCK, Rect{bx, py, bw, ph}, CUR_ARROW);
     const bool pending =
         !closing && !likeToken_.empty() &&
@@ -2783,27 +2785,23 @@ void App::drawAddDialog(Renderer& r) {
         const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
         r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
                    rgba(0x000000, 0.38f * anim));
-        r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
-                   rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+        r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
+                   rgba(0x111114, 0.84f * anim));
         addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
         r.addText(layer, px + 28.f, py + 26.f, "Добавить", 24.f, rgba(0xffffff), 0, anim);
         r.addText(layer, px + 28.f, py + 62.f, "Что создать?", 12.5f, rgba(0x9d9997), 0, anim);
         auto option = [&](float y, const std::string& title, const std::string& sub, int rid) {
             const Rect row{px + 24.f, y, pw - 48.f, 76.f};
             const float h = hoverAmt(rid);
-            Col top = mixc(rgba(0x242428), rgba(0x333338), h);
-            Col bot = mixc(rgba(0x1c1c20), rgba(0x2a2a2f), h);
-            top.a = anim;
-            bot.a = anim;
-            r.addShape(layer, row, 18.f, top, bot, 1.f, rgba(0xffffff, 0.08f * anim));
+            addHazySurface(r, layer, row, 18.f, h, false, anim);
             r.addText(layer, row.x + 20.f, y + 16.f, title, 17.f, rgba(0xffffff), 0, anim);
             r.addText(layer, row.x + 20.f, y + 44.f, sub, 12.f, rgba(0x999592), 0, anim);
             const Rect orbRect{row.right() - 54.f, row.cy() - 15.f, 30.f, 30.f};
             if (rid == RID_ADD_WAVE) {
                 const float oh = hoverAmt(RID_ADD_COLOR);
                 if (oh > 0.01f) {
-                    r.addOutline(layer, expanded(orbRect, 2.5f), 17.5f,
-                                 rgba(0xffffff, 0.28f * oh * anim), 1.2f);
+                    r.addBox(layer, expanded(orbRect, 4.f),
+                             rgba(0xffffff, 0.10f * oh * anim), 19.f);
                 }
                 drawWavePresetOrb(r, layer, orbRect, waveDraftColor_, 0.95f * anim);
             }
@@ -2851,8 +2849,8 @@ void App::drawAddDialog(Renderer& r) {
     const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
     r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
                rgba(0x000000, 0.38f * anim));
-    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
-               rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
+               rgba(0x111114, 0.84f * anim));
     addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     r.addText(layer, px + 24.f, py + 24.f, "Новая волна", 24.f, rgba(0xffffff), 0, anim);
     r.addText(layer, px + 24.f, py + 62.f, "Выберите настройки и нажмите «Готово»", 12.5f,
@@ -2861,8 +2859,8 @@ void App::drawAddDialog(Renderer& r) {
         const Rect colorOrb{px + pw - 92.f, py + 24.f, 28.f, 28.f};
         const float oh = hoverAmt(RID_ADD_COLOR);
         if (oh > 0.01f) {
-            r.addOutline(layer, expanded(colorOrb, 2.5f), 16.5f,
-                         rgba(0xffffff, 0.28f * oh * anim), 1.2f);
+            r.addBox(layer, expanded(colorOrb, 4.f),
+                     rgba(0xffffff, 0.10f * oh * anim), 18.f);
         }
         drawWavePresetOrb(r, layer, colorOrb, waveDraftColor_, 0.95f * anim);
         r.addText(layer, colorOrb.x - 8.f - r.textWidth("Цвет", 11.f), py + 31.f, "Цвет", 11.f,
@@ -2892,12 +2890,8 @@ void App::drawAddDialog(Renderer& r) {
                 const bool isActive = active[g] == oi;
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
-                Col bg = isActive ? mixc(rgba(0x2e2b1f), rgba(0x3a3520), hov)
-                                  : mixc(rgba(0x262629), rgba(0x35353a), hov);
-                if (press > 0.f) bg = brighten(bg, 0.86f);
-                bg.a = anim;
-                r.addShape(layer, chip, chipH * 0.5f, bg, bg, isActive ? 1.7f : 0.f,
-                           rgba(0xffe500, anim));
+                addHazySurface(r, layer, chip, chipH * 0.5f, hov, press, anim,
+                               isActive ? 0.035f : 0.f);
                 drawCentered(r, layer, chip.cx(), chip.cy(), opts[oi], 13.f,
                              isActive ? rgba(0xfff09a) : rgba(0xf1eef0), anim);
                 addRegion(rid, chip, CUR_HAND);
@@ -2916,12 +2910,8 @@ void App::drawAddDialog(Renderer& r) {
                 const bool isActive = active[g] == oi;
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
-                Col bg = isActive ? mixc(rgba(0x2c291f), rgba(0x39341f), hov)
-                                  : mixc(rgba(0x242427), rgba(0x303034), hov);
-                if (press > 0.f) bg = brighten(bg, 0.9f);
-                bg.a = anim;
-                r.addShape(layer, tile, 16.f, bg, bg, isActive ? 1.8f : 0.f,
-                           rgba(0xffe500, anim));
+                addHazySurface(r, layer, tile, 16.f, hov, press, anim,
+                               isActive ? 0.04f : 0.f);
                 const Col iconCol =
                     oi == 0 ? rgba(0xff5f6c) : (oi == 1 ? rgba(0xffd84a) : rgba(0x66e37e));
                 const Rect iconRect{tile.cx() - 16.f, tile.y + 14.f, 32.f, 32.f};
@@ -2958,12 +2948,8 @@ void App::drawAddDialog(Renderer& r) {
                 const float ro = orb * 0.5f + 5.f;
                 if (isActive || hov > 0.02f) {
                     r.addBox(layer, Rect{ccx - ro, orbTop + orb * 0.5f - ro, ro * 2.f, ro * 2.f},
-                             isActive ? rgba(0xffe500, anim)
-                                      : rgba(0xffffff, 0.22f * hov * anim),
+                             rgba(0xffffff, (isActive ? 0.16f : 0.10f * hov) * anim),
                              ro);
-                    r.addBox(layer, Rect{ccx - ro + 2.5f, orbTop + orb * 0.5f - ro + 2.5f,
-                                         (ro - 2.5f) * 2.f, (ro - 2.5f) * 2.f},
-                             rgba(0x18181b, anim), ro - 2.5f);
                 }
                 drawMoodOrb(r, layer, Rect{ccx - orb * 0.5f, orbTop, orb, orb}, oi, anim);
                 drawCentered(r, layer, ccx, orbTop + orb + 16.f, opts[oi], 12.f,
@@ -2984,11 +2970,7 @@ void App::drawAddDialog(Renderer& r) {
     const Rect done{bx + bwHalf + 10.f, btnY, bwHalf, 46.f};
     {
         const float h = hoverAmt(RID_ADD_BACK);
-        Col t = mixc(rgba(0x242427), rgba(0x343438), h);
-        Col b = mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h);
-        t.a = anim;
-        b.a = anim;
-        r.addShape(layer, back, 23.f, t, b, 1.f, rgba(0xffffff, 0.10f * anim));
+        addHazySurface(r, layer, back, 23.f, h, pressedId_ == RID_ADD_BACK, anim);
         drawCentered(r, layer, back.cx(), back.cy(), "Назад", 14.f, rgba(0xf1edf0), anim);
         addRegion(RID_ADD_BACK, back, CUR_HAND);
     }
@@ -3072,19 +3054,16 @@ void App::drawContextMenu(Renderer& r) {
     if (my + mh > H - 8.f) my = contextMenuY_ - mh;
     my = clampf(my, 8.f, std::max(8.f, H - mh - 8.f));
     if (contextMenuOpen_) my += (1.f - anim) * 8.f;
-    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.40f * anim),
-               rgba(0x000000, 0.40f * anim));
-    r.addShape(layer, Rect{mx, my, mw, mh}, 16.f, rgba(0x1c1c20, anim),
-               rgba(0x111114, anim), 1.1f, rgba(0xffffff, 0.10f * anim));
+    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.32f * anim),
+               rgba(0x000000, 0.32f * anim));
+    r.addShape(layer, Rect{mx, my, mw, mh}, 16.f, rgba(0x1a1a1c, 0.82f * anim),
+               rgba(0x121214, 0.80f * anim));
     addRegion(RID_CONTEXT_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const Item& item = items[i];
         const Rect row{mx + 6.f, my + pad + static_cast<float>(i) * rowH, mw - 12.f, rowH};
         const float hov = hoverAmt(item.rid);
-        if (hov > 0.01f) {
-            r.addShape(layer, row, 10.f, rgba(0xffffff, 0.065f * hov * anim),
-                       rgba(0xffffff, 0.035f * hov * anim));
-        }
+        addHazySurface(r, layer, row, 8.f, hov, pressedId_ == item.rid ? 1.f : 0.f, anim);
         const Col base = item.danger ? rgba(0xffb0a4) : rgba(0xf1edf0);
         const Col col = mixc(base, rgba(0xffffff), hov);
         r.addText(layer, row.x + 12.f, row.y + 13.f, item.label, 13.5f, col, 0, anim);
@@ -3105,10 +3084,10 @@ void App::drawWaveRename(Renderer& r) {
     const float ph = 320.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (waveRenameClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
-               rgba(0x000000, 0.38f * anim));
-    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, anim),
-               rgba(0x111114, anim), 1.2f, rgba(0xffffff, 0.10f * anim));
+    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f * anim),
+               rgba(0x000000, 0.32f * anim));
+    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
+               rgba(0x111114, 0.84f * anim));
     addRegion(RID_WAVE_RENAME_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
     const float bw = pw - 48.f;
@@ -3147,11 +3126,7 @@ void App::drawWaveRename(Renderer& r) {
     }
     {
         const float h = hoverAmt(RID_WAVE_RENAME_BACK);
-        Col top = mixc(rgba(0x242427), rgba(0x343438), h);
-        Col bot = mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h);
-        top.a = anim;
-        bot.a = anim;
-        r.addShape(layer, back, 22.f, top, bot, 1.f, rgba(0xffffff, 0.10f * anim));
+        addHazySurface(r, layer, back, 22.f, h, pressedId_ == RID_WAVE_RENAME_BACK, anim);
         drawCentered(r, layer, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0), anim);
         addRegion(RID_WAVE_RENAME_BACK, back, CUR_HAND);
     }
@@ -3177,10 +3152,10 @@ void App::drawTrackMenu(Renderer& r) {
                                      : (canRemoveFromPlaylist ? 421.f : 379.f);
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f),
-               rgba(0x000000, 0.38f));
-    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
-               rgba(0xffffff, 0.10f));
+    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f),
+               rgba(0x000000, 0.32f));
+    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f),
+               rgba(0x111114, 0.84f));
     addRegion(RID_TRACK_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
     const float bw = pw - 48.f;
@@ -3188,9 +3163,7 @@ void App::drawTrackMenu(Renderer& r) {
     auto actionRow = [&](float& yy, const std::string& label, const std::string& sub, int rid) {
         const Rect row{bx, yy, bw, 46.f};
         const float h = hoverAmt(rid);
-        if (h > 0.01f) {
-            r.addShape(7, row, 11.f, rgba(0xffffff, 0.055f * h), rgba(0xffffff, 0.03f * h));
-        }
+        addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
         r.addText(7, bx + 12.f, yy + (sub.empty() ? 13.f : 7.f), label, 14.f,
                   mixc(rgba(0xf1edf0), rgba(0xffffff), h));
         if (!sub.empty()) r.addText(7, bx + 12.f, yy + 25.f, sub, 10.8f, rgba(0x8e8a87));
@@ -3215,7 +3188,8 @@ void App::drawTrackMenu(Renderer& r) {
             actionRow(y, "Удалить из плейлиста", "Убрать трек из этого плейлиста",
                       RID_TRACK_MENU_REMOVE_PLAYLIST);
         }
-        r.addText(7, bx + 12.f, y + 9.f, "Закрыть", 12.f, rgba(0x8e8a88));
+        addHazySurface(r, 7, Rect{bx, y, bw, 32.f}, 16.f, 0.f, 0.f);
+        r.addText(7, bx + 14.f, y + 9.f, "Закрыть", 12.f, rgba(0xf1edf0));
         addRegion(RID_TRACK_MENU_CLOSE, Rect{bx, y, bw, 32.f}, CUR_HAND);
     } else if (menuPage == 1) {
         const Track& t = track(trackMenuIndex_);
@@ -3247,8 +3221,7 @@ void App::drawTrackMenu(Renderer& r) {
             const Rect row{bx, y, bw, 44.f};
             const int rid = RID_TRACK_MENU_PLAYLIST_BASE + i;
             const float h = hoverAmt(rid);
-            if (h > 0.01f) r.addShape(7, row, 10.f, rgba(0xffffff, 0.055f * h),
-                                      rgba(0xffffff, 0.03f * h));
+            addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
             ensurePlaylistCover(i);
             const Rect thumb{bx + 10.f, y + 6.f, 32.f, 32.f};
             if (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i] &&
@@ -3272,8 +3245,15 @@ void App::drawTrackMenu(Renderer& r) {
             addRegion(rid, row, CUR_HAND);
             y += 45.f;
         }
-        r.addText(7, bx + 12.f, py + ph - 38.f, "Назад", 12.5f, rgba(0x989491));
-        addRegion(RID_TRACK_MENU_BACK, Rect{bx, py + ph - 52.f, bw, 40.f}, CUR_HAND);
+        {
+            const Rect backRow{bx, py + ph - 52.f, bw, 40.f};
+            const float hb = hoverAmt(RID_TRACK_MENU_BACK);
+            addHazySurface(r, 7, backRow, 20.f, hb,
+                           pressedId_ == RID_TRACK_MENU_BACK ? 1.f : 0.f);
+            r.addText(7, bx + 14.f, py + ph - 38.f, "Назад", 12.5f,
+                      mixc(rgba(0xf1edf0), rgba(0xffffff), hb));
+            addRegion(RID_TRACK_MENU_BACK, backRow, CUR_HAND);
+        }
     } else {
         r.addText(7, bx, py + 18.f, "Новый плейлист", 18.f, rgba(0xffffff));
         const Rect field{bx, py + 88.f, bw, 48.f};
@@ -3302,8 +3282,7 @@ void App::drawTrackMenu(Renderer& r) {
         }
         {
             const float h = hoverAmt(RID_TRACK_MENU_BACK);
-            r.addShape(7, back, 22.f, mixc(rgba(0x242427), rgba(0x343438), h),
-                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            addHazySurface(r, 7, back, 22.f, h, pressedId_ == RID_TRACK_MENU_BACK);
             drawCentered(r, 7, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0));
             addRegion(RID_TRACK_MENU_BACK, back, CUR_HAND);
         }
@@ -3329,10 +3308,10 @@ void App::drawPlaylistMenu(Renderer& r) {
                          : (playlistMenuPage_ == 1 ? 320.f : 286.f);
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.38f),
-               rgba(0x000000, 0.38f));
-    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
-               rgba(0xffffff, 0.10f));
+    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f),
+               rgba(0x000000, 0.32f));
+    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f),
+               rgba(0x111114, 0.84f));
     addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
     const float bw = pw - 48.f;
@@ -3344,10 +3323,7 @@ void App::drawPlaylistMenu(Renderer& r) {
         auto actionRow = [&](const std::string& label, int rid) {
             const Rect row{bx, y, bw, 46.f};
             const float h = hoverAmt(rid);
-            if (h > 0.01f) {
-                r.addShape(7, row, 11.f, rgba(0xffffff, 0.055f * h),
-                           rgba(0xffffff, 0.03f * h));
-            }
+            addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
             r.addText(7, bx + 12.f, y + 14.f, label, 14.f,
                       mixc(rgba(0xf1edf0), rgba(0xffffff), h));
             addRegion(rid, row, CUR_HAND);
@@ -3359,7 +3335,8 @@ void App::drawPlaylistMenu(Renderer& r) {
             actionRow("Переименовать", RID_PLAYLIST_MENU_RENAME);
             actionRow("Удалить плейлист", RID_PLAYLIST_MENU_DELETE);
         }
-        r.addText(7, bx + 12.f, y + 9.f, "Закрыть", 12.f, rgba(0x8e8a88));
+        addHazySurface(r, 7, Rect{bx, y, bw, 32.f}, 16.f, 0.f, 0.f);
+        r.addText(7, bx + 14.f, y + 9.f, "Закрыть", 12.f, rgba(0xf1edf0));
         addRegion(RID_PLAYLIST_MENU_CLOSE, Rect{bx, y, bw, 32.f}, CUR_HAND);
     } else if (playlistMenuPage_ == 1) {
         r.addText(7, bx, py + 18.f, "Переименовать плейлист", 18.f, rgba(0xffffff));
@@ -3390,8 +3367,7 @@ void App::drawPlaylistMenu(Renderer& r) {
         }
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_BACK);
-            r.addShape(7, back, 22.f, mixc(rgba(0x242427), rgba(0x343438), h),
-                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            addHazySurface(r, 7, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
             drawCentered(r, 7, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0));
             addRegion(RID_PLAYLIST_MENU_BACK, back, CUR_HAND);
         }
@@ -3410,15 +3386,14 @@ void App::drawPlaylistMenu(Renderer& r) {
         const Rect back{bx + bw2 + 10.f, py + 206.f, bw2, 44.f};
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_CONFIRM);
-            r.addShape(7, del, 22.f, mixc(rgba(0x4a2428), rgba(0x6a2f36), h),
-                       mixc(rgba(0x3a1b1f), rgba(0x55262c), h), 1.f, rgba(0xff9d8e, 0.35f));
+            r.addShape(7, del, 22.f, rgba(0xff9d8e, 0.14f + 0.08f * h),
+                       rgba(0xff9d8e, 0.14f + 0.08f * h));
             drawCentered(r, 7, del.cx(), del.cy(), action, 13.5f, rgba(0xffb4a8));
             addRegion(RID_PLAYLIST_MENU_CONFIRM, del, CUR_HAND);
         }
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_BACK);
-            r.addShape(7, back, 22.f, mixc(rgba(0x242427), rgba(0x343438), h),
-                       mixc(rgba(0x1c1c1f), rgba(0x2a2a2e), h), 1.f, rgba(0xffffff, 0.10f));
+            addHazySurface(r, 7, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
             drawCentered(r, 7, back.cx(), back.cy(), "Отмена", 13.5f, rgba(0xf1edf0));
             addRegion(RID_PLAYLIST_MENU_BACK, back, CUR_HAND);
         }
@@ -3457,8 +3432,8 @@ void App::draw(Renderer& r) {
     drawWaveSearch(r);
     if (screen_ != SCR_WAVE) drawMiniPlayer(r);
     drawUpdateButton(r);
-        if (screen_ == SCR_WAVE && volumeAnim_ > 0.004f) drawVolumePopover(r);
     if (expandedAnim_ > 0.004f) drawExpandedPlayer(r);
+    if (volumeAnim_ > 0.004f) drawVolumePopover(r);
     if (screen_ == SCR_LIKED && likedMenuOpen_) drawLikedMenu(r);
     if (settingsAnim_ > 0.004f) drawSettings(r);
     if (addDialogMode_ != 0) drawAddDialog(r);

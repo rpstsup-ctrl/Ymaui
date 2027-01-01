@@ -494,7 +494,7 @@ void App::init(Renderer& renderer, const std::string& baseDir) {
     renderer_ = &renderer;
     baseDir_ = baseDir;
     if (!baseDir_.empty() && baseDir_.back() != '/' && baseDir_.back() != '\\') baseDir_.push_back('/');
-    appVersion_ = "0.4";
+        appVersion_ = "0.5.0";
     {
         const std::string version = readTextFileUtf8(baseDir_ + "VERSION");
         const size_t lineEnd = version.find_first_of("\r\n");
@@ -3318,10 +3318,36 @@ void App::tick(double now, double dt) {
     };
     stepMenuAnim(trackMenuAnim_, (trackMenuIndex_ >= 0 || newPlaylistOpen_) && !trackMenuClosing_,
                  15.f, 28.f);
+    {
+        const bool modal =
+            authOverlay_ || addDialogMode_ != 0 || trackMenuIndex_ >= 0 || newPlaylistOpen_ ||
+            playlistMenuPage_ >= 0 || waveRenameOpen_ || contextMenuKind_ != 0 || settingsOpen_ ||
+            settingsAnim_ > 0.004f || likedMenuOpen_;
+        Rect hover = volumeButtonRect_;
+        if (volumeOpen_ && volumePopoverRect_.w > 1.f) {
+            const float x0 = std::min(hover.x, volumePopoverRect_.x);
+            const float y0 = std::min(hover.y, volumePopoverRect_.y);
+            const float x1 = std::max(hover.x + hover.w, volumePopoverRect_.x + volumePopoverRect_.w);
+            const float y1 = std::max(hover.y + hover.h, volumePopoverRect_.y + volumePopoverRect_.h);
+            hover = Rect{x0, y0, x1 - x0, y1 - y0};
+        }
+        if (hover.w > 1.f) hover = Rect{hover.x - 6.f, hover.y - 6.f, hover.w + 12.f, hover.h + 12.f};
+        const bool overVolume =
+            hover.w > 1.f && hover.has(static_cast<float>(mouseX_), static_cast<float>(mouseY_));
+        const bool dragging = drag_ == DRAG_VOLUME;
+        if (!overVolume && !dragging) volumeHoverSuppressed_ = false;
+        volumeOpen_ = dragging || (!modal && !volumeHoverSuppressed_ && overVolume);
+    }
     stepMenuAnim(volumeAnim_, volumeOpen_, 18.f, 24.f);
     expandedAnim_ = clampf(expandedAnim_ + (expandedOpen_ ? 1.f : -1.f) * static_cast<float>(dt_) *
-                                                  (expandedOpen_ ? 1.f / 0.32f : 1.f / 0.22f),
+                                                  (expandedOpen_ ? 1.f / 0.26f : 1.f / 0.20f),
                            0.f, 1.f);
+    {
+        const float target = playing_ ? 1.f : 0.f;
+        const float step = static_cast<float>(dt_) / 0.18f;
+        if (playVisual_ < target) playVisual_ = std::min(target, playVisual_ + step);
+        else if (playVisual_ > target) playVisual_ = std::max(target, playVisual_ - step);
+    }
     {
         const bool overCover =
             expandedOpen_ && expandedAnim_ > 0.82f && expandedCoverRect_.w > 1.f &&
@@ -4473,15 +4499,17 @@ void App::resetLikedFilters() {
     scroll_ = 0.f;
 }
 
-void App::toggleVolumePopover() {
-    volumeOpen_ = !volumeOpen_;
-    likedMenuOpen_ = false;
+void App::toggleMute() {
+    if (volume_ > 0.001f) {
+        volumeBeforeMute_ = volume_;
+        setVolume(0.f);
+    } else {
+        setVolume(volumeBeforeMute_ > 0.01f ? volumeBeforeMute_ : 0.7f);
+    }
 }
 
 void App::openExpandedPlayer() {
     if (expandedOpen_) return;
-    const Rect source = screen_ == SCR_WAVE ? waveCoverRect_ : miniCoverRect_;
-    expandedFromRect_ = source.w > 1.f && source.h > 1.f ? source : Rect{};
     expandedCoverShownTrack_ = current_;
     expandedCoverFadeFrom_ = -1;
     expandedCoverSwapAt_ = -10.0;
@@ -4496,10 +4524,12 @@ void App::openExpandedPlayer() {
 
 void App::closeExpandedPlayer() {
     if (expandedOpen_) expandedOpen_ = false;
+    volumeOpen_ = false;
 }
 
 void App::setVolume(float value) {
     volume_ = clampf(value, 0.f, 1.f);
+    if (volume_ > 0.001f) volumeBeforeMute_ = volume_;
     audio_.setVolume(volume_);
 }
 
@@ -4579,6 +4609,7 @@ void App::invoke(int id) {
     }
     if (id >= RID_PLAY_TRACK_BASE && id < RID_PLAY_TRACK_BASE + trackCount()) {
         playTrackFromVisible(id - RID_PLAY_TRACK_BASE);
+        openExpandedPlayer();
         return;
     }
     if (id >= RID_LIKE_TRACK_BASE && id < RID_LIKE_TRACK_BASE + trackCount()) {
@@ -4599,6 +4630,7 @@ void App::invoke(int id) {
     }
     if (id >= RID_PINNED_TRACK_BASE && id < RID_PINNED_TRACK_BASE + 10000) {
         playPinnedTrack(id - RID_PINNED_TRACK_BASE);
+        openExpandedPlayer();
         return;
     }
     if (id >= RID_PINNED_UNPIN_WAVE_BASE && id < RID_PINNED_UNPIN_WAVE_BASE + 10000) {
@@ -4987,12 +5019,17 @@ void App::invoke(int id) {
         case RID_MINI_NEXT: nextTrack(false); break;
         case RID_LIKE_CURRENT:
         case RID_MINI_LIKE: toggleLike(current_); break;
-        case RID_SHUFFLE:
-            shuffle_ = !shuffle_;
-            shuffleAt_ = now_;
-            toast(shuffle_ ? "Перемешивание включено" : "Перемешивание выключено");
-            break;
-        case RID_VOLUME_BTN: toggleVolumePopover(); break;
+            case RID_SHUFFLE:
+            case RID_MINI_SHUFFLE:
+                shuffle_ = !shuffle_;
+                shuffleAt_ = now_;
+                toast(shuffle_ ? "Перемешивание включено" : "Перемешивание выключено");
+                break;
+            case RID_VOLUME_BTN:
+            case RID_MINI_VOLUME:
+            case RID_EXPANDED_VOLUME:
+                toggleMute();
+                break;
         case RID_SETTINGS_OPEN:
             if (screen_ == SCR_WAVE) {
                 settingsOpen_ = true;
@@ -5023,8 +5060,9 @@ void App::invoke(int id) {
         case RID_EXPANDED_NEXT:
             nextTrack(false);
             break;
-        case RID_EXPANDED_REPEAT:
-            repeatTrack_ = !repeatTrack_;
+            case RID_EXPANDED_REPEAT:
+            case RID_MINI_REPEAT:
+                repeatTrack_ = !repeatTrack_;
             toast(repeatTrack_ ? "Повтор трека включён" : "Повтор трека выключен");
             break;
         case RID_EXPANDED_MORE:
@@ -5620,7 +5658,10 @@ void App::keyDown(int vk) {
     if (vk == VK_ESCAPE) {
         if (settingsOpen_ || settingsAnim_ > 0.01f) settingsOpen_ = false;
         else if (likedMenuOpen_) likedMenuOpen_ = false;
-        else if (volumeOpen_) volumeOpen_ = false;
+        else if (volumeOpen_) {
+            volumeOpen_ = false;
+            volumeHoverSuppressed_ = true;
+        }
         else if (expandedOpen_ || expandedAnim_ > 0.004f) closeExpandedPlayer();
         else if (searchFocused_) searchFocused_ = false;
         else if (!waveQuery_.empty()) {

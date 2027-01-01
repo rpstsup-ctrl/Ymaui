@@ -150,7 +150,7 @@ private:
     void shufflePlaylist();
     void downloadLiked();
     void resetLikedFilters();
-    void toggleVolumePopover();
+    void toggleMute();
     void setVolume(float value);
     void invoke(int id);
     void updateSliderFromMouse(int id, float x);
@@ -297,10 +297,12 @@ private:
                       Col color, float alpha = 1.f);
     void drawPageTitle(Renderer& r, int layer, float x, float y, const std::string& text, float size,
                        float maxWidth);
-    void drawRoundButton(Renderer& r, int layer, Rect rect, int regionId, bool active, bool pressed);
+    void drawRoundButton(Renderer& r, int layer, Rect rect, int regionId, bool active, bool pressed,
+                         float alpha = 1.f);
     void drawSearchIcon(Renderer& r, int layer, float cx, float cy, Col color);
     void drawLikeIcon(Renderer& r, int layer, float cx, float cy, float baseSize, int trackIndex);
-    void drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale);
+    void drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale,
+                        float alpha = 1.f);
     bool drawIcon(Renderer& r, int layer, int slot, Rect rect, Col tint, float alpha = 1.f);
     void ensureCover(int index);
     void drainEvictedCovers();
@@ -629,7 +631,9 @@ private:
     double settingsOpenedAt_ = -10.0;
     double refreshAt_ = -10.0;
     bool volumeOpen_ = false;
+    bool volumeHoverSuppressed_ = false;
     float volumeAnim_ = 0.f;
+    float volumeBeforeMute_ = 0.7f;
     bool expandedOpen_ = false;
     float expandedAnim_ = 0.f;
     float expandedControlsAnim_ = 0.f;
@@ -637,6 +641,7 @@ private:
     bool likedMenuOpen_ = false;
     double likedMenuAt_ = -10.0;
     float volume_ = 0.7f;
+    float playVisual_ = 0.f;
     std::unordered_map<int, double> likeAnimAt_;
     double coverSwapAt_ = -10.0;
     int coverShownTrack_ = -1;
@@ -679,13 +684,11 @@ private:
     std::mt19937 rng_;
     Rect likedMoreRect_;
     Rect volumeButtonRect_;
+    Rect volumePopoverRect_;
     Rect heroSeekRect_;
     Rect miniSeekRect_;
     Rect expandedCoverRect_;
     Rect expandedSeekRect_;
-    Rect expandedFromRect_;
-    Rect waveCoverRect_;
-    Rect miniCoverRect_;
     int expandedCoverShownTrack_ = -1;
     int expandedCoverFadeFrom_ = -1;
     double expandedCoverSwapAt_ = -10.0;
