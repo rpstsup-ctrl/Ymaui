@@ -2,6 +2,46 @@
 
 # Changelog
 
+## 0.4.0 — liked playlists from other owners and the expanded player
+
+### Added
+
+- **Liked playlists owned by other people in the collection.** After your own playlists
+  and before wave presets, playlists you liked in Yandex Music are shown. You can listen
+  to them, pin them in the sidebar, and remove the like via right-click → "Remove like"
+  with confirmation. Renaming, deleting, changing the track list or order, and "Remove
+  from playlist" are unavailable for them; your own playlists can still be edited. Their
+  tracks are loaded by the playlist owner, and old pins keep working.
+- **Expanded player.** Clicking the cover on My Wave or in the mini player opens a large
+  player: the background is built from the cover's average color, the cover grows
+  smoothly, and below it are the title, artist, elapsed and total time beneath the
+  progress bar, seeking, current-track repeat, like, the "…" menu, previous, play/pause,
+  and next. It closes with the chevron or `Esc`. When the track changes, the cover uses
+  the same reveal animation as My Wave (or a crossfade when cover animation is off), and
+  the background color transitions smoothly to the new one. Buttons appear when hovering
+  over the cover, and icons and circles fade together.
+- **Mini player:** the "…" button opens the current track menu, and the cover opens the
+  expanded player.
+- **Collection list view:** rows are flat — no cards or outlines at rest, with a faint
+  background and outline on hover; every row now has a right arrow. Switching between
+  "Tiles" and "List" is smooth.
+- **Confirmation cancel:** "Remove like" → "Cancel", or "Back" / `Esc`, closes the menu
+  and returns to the collection without reopening the action list.
+
+### Fixed
+
+- The library loads even when the liked-playlists request is temporarily unavailable: the
+  rest of the collection and the previous likes of the same account are kept, and the
+  request is retried with increasing delays.
+- Service icons and covers no longer overlap, covers no longer shift after rows are
+  deleted, and selection/pin/reorder races are fixed.
+- Removing a like from a playlist is accepted only after the server confirms it.
+- Current-track repeat is reset when the queue or screen changes; pending playback of a
+  pinned playlist is cancelled when moving to another section.
+- UIDs from API responses are validated; the token is not sent over insecure addresses,
+  and the update script builds its lines more safely.
+- Version `0.4.0` in the window title, tray, settings, and exe properties.
+
 ## 0.3.3 — My Wave heading and a list view for the collection
 
 ### Fixed

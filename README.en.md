@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.3.3.** An unofficial open-source music client for Windows, inspired by
+**Version 0.4.0.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -22,7 +22,7 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 Measurements were taken at idle.
 
-| | Ymaui 0.3.3 | Yandex Music |
+| | Ymaui 0.4.0 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
@@ -118,16 +118,21 @@ with Microsoft; the certificate is not included in the repository.
   official `/search` endpoint and at the same time searches the loaded tracks. Results
   open in a dropdown over any screen; a click queues them in "Now from search".
 - **Playlists:** the "Add" button in "Collection" opens a choice of "Playlist / Wave".
-  Immediately after "Add" comes "Liked", then your playlists, then wave presets.
-  Playlists can be created, renamed, and deleted (including via right-click on a
-  card), tracks can be added and removed, and likes and dislikes can be set. In your
-  own account playlists, tracks are dragged by the row: on hover, the same three-bar
-  handle as on pinned items appears on the left, and the new order is saved to Yandex.
-  "Liked" has no drag-and-drop. In the "Add to playlist" menu, each playlist shows its
-  cover and name; a long list scrolls with the mouse wheel without a scrollbar. Covers
-      are fetched from Yandex by `kind` (including mosaic covers via `itemsUri`) and do not
-      get mixed up after the list changes. The page can be switched between a tile grid
-      and a list; the choice is remembered between launches.
+  Immediately after "Add" comes "Liked", then your playlists, then liked playlists owned
+  by other people, then wave presets. Your own playlists can be created, renamed, and
+  deleted (including via right-click on a card), tracks can be added and removed, and
+  likes and dislikes can be set. In your own account playlists, tracks are dragged by
+  the row: on hover, the same three-bar handle as on pinned items appears on the left,
+  and the new order is saved to Yandex. "Liked" has no drag-and-drop. In the "Add to
+  playlist" menu, each playlist shows its cover and name; a long list scrolls with the
+  mouse wheel without a scrollbar. Covers are fetched from Yandex by `kind` (including
+  mosaic covers via `itemsUri`) and do not get mixed up after the list changes.
+  Liked playlists owned by other people are read-only: you can listen to them, pin them,
+  and remove the like with confirmation, but you cannot rename or delete them, or change
+  their track list or order. The playlists page switches between a tile grid and a list
+  with a smooth animation; the choice is remembered between launches. In list view the
+  rows are flat, with no cards or outlines at rest; a faint background and outline
+  appear on hover, and every row has a right arrow.
 - **Wave presets:** the wizard in the center is styled as a full settings panel:
   character tiles, round moods, and centered headings and buttons. The color of the
   round gradient cover from the "Wave color" palette is picked by clicking a circle;
@@ -141,10 +146,11 @@ with Microsoft; the certificate is not included in the repository.
   and a custom order is saved. Clicking a pinned playlist or "Liked" plays the tracks
   in order without opening the page; clicking a wave preset starts a wave with its
   settings.
-- **Track menu** opens with the "…" button in lists and by right-clicking the large cover
-  of the current track on the wave: add to playlist, create a playlist with this track,
-  "My Wave by track", "Dislike". On the playlist page there is also "Remove from
-  playlist". A like is set with a heart.
+- **Track menu** opens with the "…" button in lists and the mini player, and by
+  right-clicking the large cover of the current track on the wave: add to playlist,
+  create a playlist with this track, "My Wave by track", "Dislike". On your own playlist
+  page there is also "Remove from playlist"; liked playlists owned by other people do not
+  have that item. A like is set with a heart.
 - **Appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
   the account's `userCollectionHue`, sound reactivity (RMS over PCM, attack/release
       smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading is
@@ -182,7 +188,12 @@ with Microsoft; the certificate is not included in the repository.
   refresh when you return to the section; "Liked" is re-read about every 6 seconds. A
   like from the app appears in the list immediately and rolls back on error.
 - **Player:** full playback with an account (including UGC), a mini player, seeking,
-  volume, shuffle, media keys, and the `Space`, `←`, `→`, `↑`, `↓` hotkeys.
+  volume, shuffle, media keys, and the `Space`, `←`, `→`, `↑`, `↓` hotkeys. Clicking the
+  cover on My Wave or in the mini player opens the expanded player: a cover-derived
+  background, the cover, title and artist, elapsed and total time under the progress bar,
+  seeking, repeat, like, the track menu, and track switching. It opens and closes smoothly;
+  when the track changes, the cover uses the reveal animation or a crossfade and the
+  background color transitions smoothly.
 - **Streaming audio and cache:** Media Foundation decodes the MP3 in chunks during
   playback; the full PCM is never written to disk. The MP3 cache in
   `%LOCALAPPDATA%\Ymaui\cache` is capped at 512 MiB: least recently used files are
@@ -264,7 +275,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.3.3 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.4.0 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -281,14 +292,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.3.3
+src/Ymaui.rc         exe resources: app icon and version 0.4.0
 Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.3.3)
+VERSION              current version (0.4.0)
 ```
 
 Album and track covers, except for the standard "Liked" cover
@@ -307,6 +318,8 @@ until a cover is loaded, procedural graphics are shown.
 - `GET /users/{uid}/playlists/list`, `GET /users/{uid}/playlists/{kind}`;
 - `GET /search?text=…&type=track&page=0&nocorrect=false`;
 - like and unlike: `/users/{uid}/likes/tracks/…`;
+- liked playlists: `GET /users/{uid}/likes/playlists`;
+- removing a like from a playlist: `POST /users/{uid}/likes/playlists/remove`;
 - dislike and undislike: `/users/{uid}/dislikes/tracks/…`;
 - creating a playlist `POST /users/{uid}/playlists/create`, renaming
   `POST /users/{uid}/playlists/{kind}/name`, deleting `POST .../delete`;

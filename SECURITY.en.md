@@ -2,7 +2,7 @@
 
 # Security Policy
 
-The current and only supported version is **0.3.3**. Security fixes are released for the
+The current and only supported version is **0.4.0**. Security fixes are released for the
 latest release.
 
 ## How to report a vulnerability
