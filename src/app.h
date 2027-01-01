@@ -621,6 +621,8 @@ private:
     int filter_ = 0;
     int selectedPlaylist_ = 0;
     bool collectionListView_ = false;
+    float collectionViewAnim_ = 1.f;
+    bool collectionViewPrevList_ = false;
     bool searchFocused_ = false;
     bool settingsOpen_ = false;
     float settingsAnim_ = 0.f;
@@ -681,6 +683,12 @@ private:
     Rect miniSeekRect_;
     Rect expandedCoverRect_;
     Rect expandedSeekRect_;
+    Rect expandedFromRect_;
+    Rect waveCoverRect_;
+    Rect miniCoverRect_;
+    int expandedCoverShownTrack_ = -1;
+    int expandedCoverFadeFrom_ = -1;
+    double expandedCoverSwapAt_ = -10.0;
     Rect volumeSliderRect_;
     Rect settingsBrightnessRect_;
 };

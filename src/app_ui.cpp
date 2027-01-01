@@ -760,6 +760,7 @@ void App::drawWave(Renderer& r) {
     const float coverSize = clampf(H * 0.235f, 136.f, 232.f);
     const float coverTop = H * 0.50f;
     const Rect coverRect{cx - coverSize * 0.5f, coverTop, coverSize, coverSize};
+    waveCoverRect_ = coverRect;
     const float round = waveRound();
     const float pillH = tight ? 50.f : 58.f;
     const float pillW = clampf(mainW * 0.40f, 240.f, 470.f);
@@ -798,10 +799,11 @@ void App::drawWave(Renderer& r) {
     if (wavePillAnim_ > 0.006f) drawWaveSourcePill(r, cx, wavePillAnim_);
 
     // Cover artwork is real Yandex Music imagery, not character art.
+    const float sourceFade = 1.f - expandedAnim_;
     r.addBox(2, Rect{coverRect.x - 1.f, coverRect.y + 13.f, coverRect.w + 2.f, coverRect.h},
-             rgba(0x000000, 0.38f), 20.f);
+             rgba(0x000000, 0.38f * sourceFade), 20.f);
     r.addBox(2, Rect{coverRect.x - 7.f, coverRect.y + 24.f, coverRect.w + 14.f, coverRect.h},
-             rgba(0x000000, 0.22f), 26.f);
+             rgba(0x000000, 0.22f * sourceFade), 26.f);
     if (current_ != coverShownTrack_) {
         coverFadeFrom_ = coverShownTrack_;
         coverShownTrack_ = current_;
@@ -811,10 +813,10 @@ void App::drawWave(Renderer& r) {
         const float revealT = clampf(static_cast<float>((now_ - coverSwapAt_) / 0.38), 0.f, 1.f);
         const float reveal = 0.025f + 0.975f * revealT * revealT * (3.f - 2.f * revealT);
         if (r.hasCoverImage(current_)) {
-            r.addImage(2, coverRect, current_, 13.f, reveal, 1.f);
+            r.addImage(2, coverRect, current_, 13.f, reveal, sourceFade);
         } else {
             r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, reveal,
-                       1.f, 0.8f);
+                       sourceFade, 0.8f);
         }
     } else {
         // When the generated reveal is off, crossfade smoothly from the previous cover.
@@ -825,16 +827,17 @@ void App::drawWave(Renderer& r) {
             const Track& prev = track(previous);
             ensureCover(previous);
             if (r.hasCoverImage(previous)) {
-                r.addImage(2, coverRect, previous, 13.f, 1.f, 1.f - fade);
+                r.addImage(2, coverRect, previous, 13.f, 1.f, (1.f - fade) * sourceFade);
             } else {
-                r.artCover(2, coverRect, prev.art, prev.pal, now_, 13.f, 1.f, 1.f - fade, 0.8f);
+                r.artCover(2, coverRect, prev.art, prev.pal, now_, 13.f, 1.f,
+                           (1.f - fade) * sourceFade, 0.8f);
             }
         }
         if (r.hasCoverImage(current_)) {
-            r.addImage(2, coverRect, current_, 13.f, 1.f, fade);
+            r.addImage(2, coverRect, current_, 13.f, 1.f, fade * sourceFade);
         } else {
-            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, 1.f, fade,
-                       0.8f);
+            r.artCover(2, coverRect, track(current_).art, track(current_).pal, now_, 13.f, 1.f,
+                       fade * sourceFade, 0.8f);
         }
     }
     addRegion(RID_WAVE_COVER, coverRect, CUR_HAND);
@@ -1121,7 +1124,8 @@ void App::drawCollection(Renderer& r) {
     drawViewSegment(switchRect.x, "Плитки", RID_COLLECTION_VIEW_GRID, !collectionListView_);
     drawViewSegment(switchRect.x + segW, "Список", RID_COLLECTION_VIEW_LIST, collectionListView_);
 
-    if (collectionListView_) {
+    auto drawListView = [&](float viewAlpha) {
+        r.setGlobalAlpha(viewAlpha);
         const float rowH = 62.f;
         const float rowGap = 8.f;
         const float rowPitch = rowH + rowGap;
@@ -1133,14 +1137,26 @@ void App::drawCollection(Renderer& r) {
             return Rect{x, listTop + static_cast<float>(index) * rowPitch, contentW, rowH};
         };
         auto drawRowBg = [&](const Rect& row, float h, float fade) {
-            const Col top = alpha(mixc(rgba(0x1d1d21), rgba(0x2a2a2f), h), 0.94f * fade);
-            const Col bottom = alpha(mixc(rgba(0x17171a), rgba(0x232327), h), 0.94f * fade);
-            r.addShape(1, row, 14.f, top, bottom, 1.f, rgba(0xffffff, 0.055f * fade));
+            if (h <= 0.005f) return;
+            const Col top =
+                alpha(mixc(rgba(0x1d1d21), rgba(0x2a2a2f), h), 0.94f * fade * h);
+            const Col bottom =
+                alpha(mixc(rgba(0x17171a), rgba(0x232327), h), 0.94f * fade * h);
+            r.addShape(1, row, 14.f, top, bottom, 1.f,
+                       rgba(0xffffff, 0.055f * fade * h));
         };
         auto drawRowTitle = [&](float cy, const std::string& title, bool hovered, float fade) {
             const Col tc = mixc(rgba(0xe6e2de), rgba(0xffffff), hovered ? 1.f : 0.f);
             r.addText(1, rowTitleX, cy - 0.53f * rowTitleFont,
-                      r.fitText(title, rowTitleFont, contentW - 110.f), rowTitleFont, tc, 0, fade);
+                      r.fitText(title, rowTitleFont, contentW - 118.f), rowTitleFont, tc, 0, fade);
+        };
+        auto drawRowArrow = [&](const Rect& row, float h, float fade) {
+            const Col ac = mixc(rgba(0x85817e), rgba(0xffffff), h);
+            const float arrowAlpha = (0.52f + 0.36f * h) * fade;
+            const Rect ar{row.right() - 36.f, row.cy() - 8.f, 16.f, 16.f};
+            if (!drawIcon(r, 1, ICON_ARROW_RIGHT, ar, ac, arrowAlpha)) {
+                drawCentered(r, 1, ar.cx(), ar.cy(), ">", 15.f, alpha(ac, arrowAlpha));
+            }
         };
         int cell = 0;
         {
@@ -1154,6 +1170,7 @@ void App::drawCollection(Renderer& r) {
             r.addBox(1, Rect{thumb.cx() - 8.f, thumb.cy() - 1.f, 16.f, 2.f}, plus, 1.f);
             r.addBox(1, Rect{thumb.cx() - 1.f, thumb.cy() - 8.f, 2.f, 16.f}, plus, 1.f);
             drawRowTitle(row.cy(), "Добавить", h > 0.02f, 1.f);
+            drawRowArrow(row, h, 1.f);
             addRegion(RID_NEW_PLAYLIST, row, CUR_HAND);
             ++cell;
         }
@@ -1168,6 +1185,7 @@ void App::drawCollection(Renderer& r) {
                 r.artCover(1, thumb, ART_HEART, likedPalette(), now_, 10.f, 1.f, 1.f, 0.7f);
             }
             drawRowTitle(row.cy(), "Мне нравится", h > 0.02f, 1.f);
+            drawRowArrow(row, h, 1.f);
             addRegion(RID_OPEN_LIKED, row, CUR_HAND);
             ++cell;
         }
@@ -1197,6 +1215,7 @@ void App::drawCollection(Renderer& r) {
                            now_, 10.f, 1.f, fade, static_cast<float>(i) * 0.5f);
             }
             drawRowTitle(row.cy(), playlists[i].title, h > 0.02f, fade);
+            drawRowArrow(row, h, fade);
             if (removal <= 0.f) addRegion(rid, row, CUR_HAND);
             ++cell;
         }
@@ -1215,6 +1234,7 @@ void App::drawCollection(Renderer& r) {
                                    diameter, diameter},
                               wavePresets_[i].color, fade);
             drawRowTitle(row.cy(), wavePresets_[i].title, h > 0.02f, fade);
+            drawRowArrow(row, h, fade);
             if (removal <= 0.f) addRegion(rid, row, CUR_HAND);
             ++cell;
         }
@@ -1222,9 +1242,11 @@ void App::drawCollection(Renderer& r) {
                                        rowGap - static_cast<float>(height_) + 92.f);
         scrollTarget_ = clampf(scrollTarget_, 0.f, maxScroll_);
         if (scroll_ > maxScroll_ + 1.f) scroll_ = maxScroll_;
-        return;
-    }
+        r.setGlobalAlpha(1.f);
+    };
 
+    auto drawGridView = [&](float viewAlpha) {
+        r.setGlobalAlpha(viewAlpha);
     const float gap = 24.f;
     int cols = static_cast<int>((contentW + gap) / 204.f);
     cols = std::max(3, std::min(7, cols));
@@ -1333,6 +1355,26 @@ void App::drawCollection(Renderer& r) {
                                     static_cast<float>(height_) + 92.f);
     scrollTarget_ = clampf(scrollTarget_, 0.f, maxScroll_);
     if (scroll_ > maxScroll_ + 1.f) scroll_ = maxScroll_;
+    r.setGlobalAlpha(1.f);
+    };
+
+    const bool transitioning =
+        collectionViewAnim_ < 0.999f && collectionViewPrevList_ != collectionListView_;
+    if (transitioning) {
+        const float v = clampf(collectionViewAnim_, 0.f, 1.f);
+        const float fade = v * v * (3.f - 2.f * v);
+        const bool previousSuppressed = regionsSuppressed_;
+        regionsSuppressed_ = true;
+        if (collectionViewPrevList_) drawListView(1.f - fade);
+        else drawGridView(1.f - fade);
+        regionsSuppressed_ = previousSuppressed;
+        if (collectionListView_) drawListView(fade);
+        else drawGridView(fade);
+    } else if (collectionListView_) {
+        drawListView(1.f);
+    } else {
+        drawGridView(1.f);
+    }
 }
 
 void App::drawLiked(Renderer& r) {
@@ -1730,9 +1772,11 @@ void App::drawMiniPlayer(Renderer& r) {
 
     const float x0 = bar.x + 20.f;
     const Rect cov{x0, bar.y + 14.f, 46.f, 46.f};
+    miniCoverRect_ = cov;
     ensureCover(current_);
-    if (r.hasCoverImage(current_)) r.addImage(3, cov, current_, 9.f, 1.f, 1.f);
-    else r.artCover(3, cov, track(current_).art, track(current_).pal, now_, 9.f, 1.f, 1.f, 0.5f);
+    const float coverAlpha = 1.f - expandedAnim_;
+    if (r.hasCoverImage(current_)) r.addImage(3, cov, current_, 9.f, 1.f, coverAlpha);
+    else r.artCover(3, cov, track(current_).art, track(current_).pal, now_, 9.f, 1.f, coverAlpha, 0.5f);
     addRegion(RID_MINI_COVER, cov, CUR_HAND);
     const float textW = clampf((bar.w - 400.f) * 0.34f, 150.f, 280.f);
     const float tx = cov.right() + 12.f;
@@ -1819,7 +1863,8 @@ void App::drawMiniPlayer(Renderer& r) {
 }
 
 void App::drawExpandedPlayer(Renderer& r) {
-    const float anim = easeOutCubic(clampf(expandedAnim_, 0.f, 1.f));
+    const float t = clampf(expandedAnim_, 0.f, 1.f);
+    const float anim = t * t * (3.f - 2.f * t);
     if (anim <= 0.003f) return;
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
@@ -1829,9 +1874,30 @@ void App::drawExpandedPlayer(Renderer& r) {
     addRegion(RID_EXPANDED_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
 
     ensureCover(current_);
-    Col accent;
-    if (r.hasCoverImage(current_)) accent = r.coverAverageColor(current_);
-    if (accent.r + accent.g + accent.b < 0.02f) accent = wavePaletteFor(current_).mid;
+    if (current_ != expandedCoverShownTrack_) {
+        expandedCoverFadeFrom_ = expandedCoverShownTrack_;
+        expandedCoverShownTrack_ = current_;
+        expandedCoverSwapAt_ = now_;
+    }
+    const bool hasPrevious = expandedCoverFadeFrom_ >= 0 &&
+                             expandedCoverFadeFrom_ < trackCount() &&
+                             expandedCoverFadeFrom_ != current_;
+    const float revealT =
+        clampf(static_cast<float>((now_ - expandedCoverSwapAt_) / 0.38), 0.f, 1.f);
+    const float reveal = 0.025f + 0.975f * revealT * revealT * (3.f - 2.f * revealT);
+    const float fadeT =
+        clampf(static_cast<float>((now_ - expandedCoverSwapAt_) / 0.28), 0.f, 1.f);
+    const float fade = fadeT * fadeT * (3.f - 2.f * fadeT);
+    const float accentT = hasPrevious ? (coverAnimationEnabled_ ? revealT : fadeT) : 1.f;
+    const float accentEase = accentT * accentT * (3.f - 2.f * accentT);
+    auto accentFor = [&](int index) {
+        ensureCover(index);
+        Col c = r.hasCoverImage(index) ? r.coverAverageColor(index) : Col{};
+        if (c.r + c.g + c.b < 0.02f) c = wavePaletteFor(index).mid;
+        return c;
+    };
+    Col accent = accentFor(current_);
+    if (hasPrevious) accent = mixc(accentFor(expandedCoverFadeFrom_), accent, accentEase);
     const float mx = std::max({accent.r, accent.g, accent.b});
     const float mn = std::min({accent.r, accent.g, accent.b});
     const float delta = mx - mn;
@@ -1855,15 +1921,37 @@ void App::drawExpandedPlayer(Renderer& r) {
     const float coverY = std::max(70.f, H * 0.19f);
     const Rect cover{coverX, coverY, coverSize, coverSize};
     expandedCoverRect_ = cover;
-    r.addBox(layer, Rect{cover.x - 2.f, cover.y + 18.f, cover.w + 4.f, cover.h},
-             rgba(0x000000, 0.32f), 20.f);
-    r.addBox(layer, Rect{cover.x - 8.f, cover.y + 32.f, cover.w + 16.f, cover.h},
-             rgba(0x000000, 0.18f), 28.f);
-    if (r.hasCoverImage(current_)) {
-        r.addImage(layer, cover, current_, 14.f, 1.f, 1.f);
+    Rect source = expandedFromRect_;
+    if (source.w <= 1.f || source.h <= 1.f) source = cover;
+    const Rect drawnCover{lerpf(source.x, cover.x, anim), lerpf(source.y, cover.y, anim),
+                          lerpf(source.w, cover.w, anim), lerpf(source.h, cover.h, anim)};
+    const float coverRadius = lerpf(9.f, 14.f, anim);
+    if (coverAnimationEnabled_) {
+        if (r.hasCoverImage(current_)) {
+            r.addImage(layer, drawnCover, current_, coverRadius, reveal, 1.f);
+        } else {
+            r.artCover(layer, drawnCover, track(current_).art, track(current_).pal, now_,
+                       coverRadius, reveal, 1.f, 0.8f);
+        }
     } else {
-        r.artCover(layer, cover, track(current_).art, track(current_).pal, now_, 14.f, 1.f, 1.f,
-                   0.8f);
+        if (hasPrevious && fade < 0.999f) {
+            const int previous = expandedCoverFadeFrom_;
+            const Track& prev = track(previous);
+            ensureCover(previous);
+            if (r.hasCoverImage(previous)) {
+                r.addImage(layer, drawnCover, previous, coverRadius, 1.f, 1.f - fade);
+            } else {
+                r.artCover(layer, drawnCover, prev.art, prev.pal, now_, coverRadius, 1.f,
+                           1.f - fade, 0.8f);
+            }
+        }
+        const float currentAlpha = hasPrevious ? fade : 1.f;
+        if (r.hasCoverImage(current_)) {
+            r.addImage(layer, drawnCover, current_, coverRadius, 1.f, currentAlpha);
+        } else {
+            r.artCover(layer, drawnCover, track(current_).art, track(current_).pal, now_,
+                       coverRadius, 1.f, currentAlpha, 0.8f);
+        }
     }
 
     const float titleY = cover.bottom() + 26.f;
@@ -1890,6 +1978,11 @@ void App::drawExpandedPlayer(Renderer& r) {
     if (expandedOpen_) {
         addRegion(RID_EXPANDED_SEEK, expandedSeekRect_, CUR_HAND);
     }
+    const float timeY = sk.y + sk.h + 9.f;
+    r.addText(layer, sk.x, timeY, formatTime(static_cast<int>(std::floor(prog))), 10.5f,
+              rgba(0xbdb9b5, 0.78f));
+    r.addText(layer, sk.right(), timeY, formatTime(static_cast<int>(std::lround(dur))), 10.5f,
+              rgba(0xbdb9b5, 0.78f), 2);
 
     const Rect closeRect{W - 42.f - 46.f, clampf(H * 0.065f, 24.f, 58.f), 46.f, 46.f};
     drawRoundButton(r, layer, closeRect, RID_EXPANDED_CLOSE, false,
@@ -1937,10 +2030,10 @@ void App::drawExpandedPlayer(Renderer& r) {
         glass(moreR, RID_EXPANDED_MORE);
         {
             const float h = hoverAmt(RID_EXPANDED_MORE);
-            const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
+            const Col ic = mixc(rgba(0xe7e3de), rgba(0xffffff), h);
             if (!drawIcon(r, controlLayer, ICON_MORE,
-                          Rect{moreR.cx() - 10.f, moreR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, controlLayer, moreR.cx(), moreR.cy(), "...", 15.f, ic);
+                          Rect{moreR.cx() - 10.f, moreR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
+                drawCentered(r, controlLayer, moreR.cx(), moreR.cy(), "...", 15.f, ic, controls);
             }
         }
         glass(likeR, RID_EXPANDED_LIKE);
@@ -1948,9 +2041,9 @@ void App::drawExpandedPlayer(Renderer& r) {
             const float h = hoverAmt(RID_EXPANDED_LIKE);
             const bool liked = liked_[current_] != 0;
             const Col ic =
-                alpha(mixc(liked ? rgba(0xff628f) : rgba(0xe7e3de), rgba(0xffffff), h), controls);
+                mixc(liked ? rgba(0xff628f) : rgba(0xe7e3de), rgba(0xffffff), h);
             if (!drawIcon(r, controlLayer, liked ? ICON_LIKED : ICON_LIKE,
-                          Rect{likeR.cx() - 10.f, likeR.cy() - 10.f, 20.f, 20.f}, ic)) {
+                          Rect{likeR.cx() - 10.f, likeR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
                 drawHeart(r, controlLayer, likeR.cx(), likeR.cy(), 8.5f, liked, ic, controls);
             }
         }
@@ -1958,29 +2051,29 @@ void App::drawExpandedPlayer(Renderer& r) {
         glass(prevR, RID_EXPANDED_PREV);
         {
             const float h = hoverAmt(RID_EXPANDED_PREV);
-            const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
+            const Col ic = mixc(rgba(0xe7e3de), rgba(0xffffff), h);
             if (!drawIcon(r, controlLayer, ICON_PREV,
-                          Rect{prevR.cx() - 10.f, prevR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, controlLayer, prevR.cx(), prevR.cy(), "|<", 15.f, ic);
+                          Rect{prevR.cx() - 10.f, prevR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
+                drawCentered(r, controlLayer, prevR.cx(), prevR.cy(), "|<", 15.f, ic, controls);
             }
         }
         glass(nextR, RID_EXPANDED_NEXT);
         {
             const float h = hoverAmt(RID_EXPANDED_NEXT);
-            const Col ic = alpha(mixc(rgba(0xe7e3de), rgba(0xffffff), h), controls);
+            const Col ic = mixc(rgba(0xe7e3de), rgba(0xffffff), h);
             if (!drawIcon(r, controlLayer, ICON_NEXT,
-                          Rect{nextR.cx() - 10.f, nextR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, controlLayer, nextR.cx(), nextR.cy(), ">|", 15.f, ic);
+                          Rect{nextR.cx() - 10.f, nextR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
+                drawCentered(r, controlLayer, nextR.cx(), nextR.cy(), ">|", 15.f, ic, controls);
             }
         }
         glass(repeatR, RID_EXPANDED_REPEAT);
         {
             const float h = hoverAmt(RID_EXPANDED_REPEAT);
             const Col base = repeatTrack_ ? rgba(0xffe500) : rgba(0xe7e3de);
-            const Col ic = alpha(mixc(base, rgba(0xffffff), h * 0.6f), controls);
+            const Col ic = mixc(base, rgba(0xffffff), h * 0.6f);
             if (!drawIcon(r, controlLayer, ICON_REPEAT,
-                          Rect{repeatR.cx() - 10.f, repeatR.cy() - 10.f, 20.f, 20.f}, ic)) {
-                drawCentered(r, controlLayer, repeatR.cx(), repeatR.cy(), "R", 14.5f, ic);
+                          Rect{repeatR.cx() - 10.f, repeatR.cy() - 10.f, 20.f, 20.f}, ic, controls)) {
+                drawCentered(r, controlLayer, repeatR.cx(), repeatR.cy(), "R", 14.5f, ic, controls);
             }
         }
         {
@@ -1989,14 +2082,15 @@ void App::drawExpandedPlayer(Renderer& r) {
             const Col bot = alpha(mixc(rgba(0xf4d600), rgba(0xffe73e), h), controls);
             r.addShape(controlLayer, playR, playR.w * 0.5f, top, bot);
             addRegion(RID_EXPANDED_PLAY, playR, CUR_HAND);
-            const Col ink = rgba(0x0b0b0c, controls);
+            const Col ink = rgba(0x0b0b0c);
             if (playing_ && audioState_ == AUDIO_LOADING) {
                 static const char spin[] = {'|', '/', '-', '\\'};
                 char s[2] = {spin[static_cast<int>(now_ * 11.0) & 3], 0};
-                drawCentered(r, controlLayer, playR.cx(), playR.cy(), s, 24.f, ink);
+                drawCentered(r, controlLayer, playR.cx(), playR.cy(), s, 24.f, ink, controls);
             } else if (!drawIcon(r, controlLayer, playing_ ? ICON_PAUSE_PLAIN : ICON_PLAY_PLAIN,
-                                 Rect{playR.cx() - 13.f, playR.cy() - 13.f, 26.f, 26.f}, ink)) {
-                drawCentered(r, controlLayer, playR.cx(), playR.cy(), playing_ ? "||" : ">", 24.f, ink);
+                                 Rect{playR.cx() - 13.f, playR.cy() - 13.f, 26.f, 26.f}, ink, controls)) {
+                drawCentered(r, controlLayer, playR.cx(), playR.cy(), playing_ ? "||" : ">", 24.f,
+                             ink, controls);
             }
         }
     }

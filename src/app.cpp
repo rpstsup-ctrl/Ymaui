@@ -3319,10 +3319,13 @@ void App::tick(double now, double dt) {
     stepMenuAnim(trackMenuAnim_, (trackMenuIndex_ >= 0 || newPlaylistOpen_) && !trackMenuClosing_,
                  15.f, 28.f);
     stepMenuAnim(volumeAnim_, volumeOpen_, 18.f, 24.f);
-    stepMenuAnim(expandedAnim_, expandedOpen_, 18.f, 24.f);
+    expandedAnim_ = clampf(expandedAnim_ + (expandedOpen_ ? 1.f : -1.f) * static_cast<float>(dt_) *
+                                                  (expandedOpen_ ? 1.f / 0.32f : 1.f / 0.22f),
+                           0.f, 1.f);
     {
         const bool overCover =
-            expandedOpen_ && expandedCoverRect_.w > 1.f && mouseX_ >= expandedCoverRect_.x &&
+            expandedOpen_ && expandedAnim_ > 0.82f && expandedCoverRect_.w > 1.f &&
+            mouseX_ >= expandedCoverRect_.x &&
             mouseX_ <= expandedCoverRect_.right() && mouseY_ >= expandedCoverRect_.y &&
             mouseY_ <= expandedCoverRect_.bottom();
         const float hk = std::min(1.f, static_cast<float>(dt_) * 18.f);
@@ -3330,6 +3333,10 @@ void App::tick(double now, double dt) {
         expandedControlsAnim_ += (target - expandedControlsAnim_) * hk;
         if (target > 0.5f && expandedControlsAnim_ > 0.996f) expandedControlsAnim_ = 1.f;
         if (target < 0.5f && expandedControlsAnim_ < 0.004f) expandedControlsAnim_ = 0.f;
+    }
+    if (collectionViewAnim_ < 1.f) {
+        collectionViewAnim_ =
+            std::min(1.f, collectionViewAnim_ + static_cast<float>(dt_) * 4.f);
     }
     if (trackMenuClosing_ && trackMenuAnim_ <= 0.004f) {
         trackMenuClosing_ = false;
@@ -4473,6 +4480,11 @@ void App::toggleVolumePopover() {
 
 void App::openExpandedPlayer() {
     if (expandedOpen_) return;
+    const Rect source = screen_ == SCR_WAVE ? waveCoverRect_ : miniCoverRect_;
+    expandedFromRect_ = source.w > 1.f && source.h > 1.f ? source : Rect{};
+    expandedCoverShownTrack_ = current_;
+    expandedCoverFadeFrom_ = -1;
+    expandedCoverSwapAt_ = -10.0;
     expandedOpen_ = true;
     expandedAnim_ = 0.f;
     expandedControlsAnim_ = 0.f;
@@ -4674,7 +4686,9 @@ void App::invoke(int id) {
         case RID_COLLECTION_VIEW_LIST: {
             const bool list = id == RID_COLLECTION_VIEW_LIST;
             if (collectionListView_ != list) {
+                collectionViewPrevList_ = collectionListView_;
                 collectionListView_ = list;
+                collectionViewAnim_ = 0.f;
                 scroll_ = 0.f;
                 scrollTarget_ = 0.f;
                 saveAppSettings();
@@ -4799,7 +4813,7 @@ void App::invoke(int id) {
             if (playlistMenuPage_ == 0) playlistMenuPage_ = 2;
             break;
         case RID_PLAYLIST_MENU_BACK:
-            if (playlistMenuPage_ == 1 || playlistMenuPage_ == 2) {
+            if (playlistMenuPage_ == 1) {
                 playlistMenuPage_ = 0;
             } else {
                 closePlaylistMenu();
@@ -5546,11 +5560,7 @@ void App::keyDown(int vk) {
                 playlistMenuPage_ = 0;
             }
         } else if (vk == VK_ESCAPE) {
-            if (playlistMenuPage_ == 2) {
-                playlistMenuPage_ = 0;
-            } else {
-                closePlaylistMenu();
-            }
+            closePlaylistMenu();
         }
         return;
     }
