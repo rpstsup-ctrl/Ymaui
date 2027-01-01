@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 0.5.1: wave color from the track
+
+### Fixed
+
+- The My Wave background and heading now use only the current track's `hue`. The account's
+  collection hue is no longer part of the palette; the manual "Wave color" still overrides
+  the track hue.
+- Clicking the row that is already playing no longer restarts the track from the beginning.
+
 ## 0.5.0: new interface, background blur, and Liked filters
 
 ### Added

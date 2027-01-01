@@ -833,5 +833,3 @@ std::string fullTitle(const Track& t) {
     if (t.addition.empty()) return t.title;
     return t.title + " " + t.addition;
 }
-
-float yandexCollectionHue() { return 174.f; }

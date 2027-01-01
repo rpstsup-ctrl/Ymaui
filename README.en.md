@@ -4,7 +4,7 @@
 
 # Ymaui
 
-**Version 0.5.0.** An unofficial open-source music client for Windows, inspired by
+**Version 0.5.1.** An unofficial open-source music client for Windows, inspired by
 Yandex Music: C++20, Direct3D 11, XAudio2, and Media Foundation. A single native
 process, with no Electron or browser shell. The project is not affiliated with Yandex
 and is not an official client.
@@ -171,12 +171,12 @@ with Microsoft; the certificate is not included in the repository.
   liked playlists owned by other people do not have that item. A like is set with a heart.
   Row menus open to the left of the "…" button at the row level, menus on My Wave open
   near the click, and the "…" menu in a playlist header opens below its button.
-- **Wave appearance:** an animated ASCII wave, colors from the track's `hue`/`energy` and
-  the account's `userCollectionHue`, sound reactivity (RMS over PCM, attack/release
-  smoothing); pause switches the wave to a gray muted mode. The "My Wave" heading follows
-  the same palette: in "Auto" mode it follows the track and collection, and with a fixed
-  "Wave color" it follows the selected hue. In the "Appearance" settings you can turn the
-  startup ASCII splash ("Appearance animation"), the cover appearance animation, and wave
+- **Wave appearance:** an animated ASCII wave. The background and heading colors are
+  derived from the current track's `hue`; the track's `energy` and audio reactivity (RMS
+  over PCM, attack/release smoothing) drive speed and pulse. In "Auto" mode the whole
+  palette follows the track's hue, and with a fixed "Wave color" the selected hue is used.
+  Pause switches the wave to a gray muted mode. In the "Appearance" settings you can turn
+  the startup ASCII splash ("Appearance animation"), the cover appearance animation, and wave
   vibration on or off, and choose the wave color. With the animation off, the cover changes
   with a smooth crossfade. There is also a "Brightness" slider (0–100, default 100): it
   changes the brightness of the whole app interface, not the Windows monitor; the value is
@@ -305,7 +305,7 @@ variable.
 for the README.
 The build copies `assets` into `dist\assets` from scratch every time, so old files do
 not accumulate.
-The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.5.0 in its
+The `src/Ymaui.rc` resources embed the app icon in the exe and version 0.5.1 in its
 file properties.
 
 The release archive is attached to the GitHub Release. Code signing requires a trusted
@@ -322,14 +322,14 @@ src/discord_rpc.*    local Discord RPC
 assets/fonts/        UI fonts (third-party, see THIRD_PARTY_NOTICES.md)
 assets/icons/        icons, app.png/app.ico, and the Ymaui lettering
 assets/covers/       only the standard "Liked" cover (liked.jpg)
-src/Ymaui.rc         exe resources: app icon and version 0.5.0
+src/Ymaui.rc         exe resources: app icon and version 0.5.1
 Install.bat          installer: release, SHA-256, Start menu shortcut
 build.ps1            build, packaging, and version
 README.md            Russian documentation (default)
 *.en.md              English documentation, including this file
 CHANGELOG.md         version history
 docs/screenshots/    screenshots for the README
-VERSION              current version (0.5.0)
+VERSION              current version (0.5.1)
 ```
 
 Album and track covers, except for the standard "Liked" cover
