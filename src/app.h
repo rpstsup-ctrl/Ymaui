@@ -422,6 +422,12 @@ private:
         std::string key;  // playlist identity
         float progress = 0.f;
     };
+    struct TrackRemovalGhost {
+        int playlistIndex = -1;
+        int trackIndex = -1;
+        int position = 0;
+        float progress = 0.f;
+    };
 
     Renderer* renderer_ = nullptr;
     std::string baseDir_;
@@ -541,6 +547,8 @@ private:
     bool likedPinned_ = false;
     std::vector<WavePreset> wavePresets_;
     std::vector<PendingRemoval> removals_;
+    TrackRemovalGhost playlistTrackGhost_;
+    std::unordered_map<int, float> playlistRowOffsets_;
     bool libraryRefreshDeferred_ = false;
     UpdatePhase updatePhase_ = UPDATE_IDLE;
     std::string appVersion_;

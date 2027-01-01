@@ -25,8 +25,8 @@ void addHazySurface(Renderer& r, int layer, Rect rect, float radius, float hover
 
 void addGlassPanel(Renderer& r, int layer, Rect rect, float radius, float alpha = 1.f) {
     r.addBackdropBlur(layer, rect, radius, alpha);
-    r.addShape(layer, rect, radius, rgba(0x1c1c1c, 0.64f * alpha),
-               rgba(0x141414, 0.62f * alpha));
+    r.addShape(layer, rect, radius, rgba(0x1a1a1a, 0.68f * alpha),
+               rgba(0x1a1a1a, 0.68f * alpha));
 }
 
 std::string countLabel(int n) {
@@ -1752,6 +1752,10 @@ void App::drawPlaylist(Renderer& r) {
                     ry = it->second;
                 }
             }
+            if (!dragAnimated) {
+                const auto off = playlistRowOffsets_.find(pl.tracks[i]);
+                if (off != playlistRowOffsets_.end()) ry += off->second;
+            }
             if (ry + rowH < -4.f) continue;
             if (ry > static_cast<float>(height_) + 4.f) {
                 if (!dragAnimated) break;
@@ -1760,6 +1764,25 @@ void App::drawPlaylist(Renderer& r) {
             const bool dragging = dragAnimated && i == trackDragCurrent_;
             drawTrackRow(r, 1, pl.tracks[i], Rect{x, ry, contentW, 56.f}, false,
                          reorderable ? i : -1, dragging);
+        }
+    }
+    if (playlistTrackGhost_.playlistIndex == selectedPlaylist_ &&
+        playlistTrackGhost_.progress < 1.f && playlistTrackGhost_.trackIndex >= 0 &&
+        playlistTrackGhost_.trackIndex < trackCount()) {
+        const float ghostY =
+            rowsTop + static_cast<float>(playlistTrackGhost_.position) * rowH;
+        if (ghostY + rowH >= -4.f && ghostY <= static_cast<float>(height_) + 4.f) {
+            const float elapsed = clampf(playlistTrackGhost_.progress, 0.f, 1.f) * 0.32f;
+            const float fade = 1.f - easeOutCubic(clampf(elapsed / 0.14f, 0.f, 1.f));
+            if (fade > 0.01f) {
+                const bool previousSuppressed = regionsSuppressed_;
+                regionsSuppressed_ = true;
+                r.setGlobalAlpha(fade);
+                drawTrackRow(r, 1, playlistTrackGhost_.trackIndex,
+                             Rect{x, ghostY, contentW, 56.f}, false, -1, false);
+                r.setGlobalAlpha(1.f);
+                regionsSuppressed_ = previousSuppressed;
+            }
         }
     }
     maxScroll_ = std::max(0.f, contentRowsTop + static_cast<float>(n) * rowH + 36.f -
@@ -2183,8 +2206,6 @@ void App::drawVolumePopover(Renderer& r) {
     const float py = below ? volumeButtonRect_.bottom() + 12.f : volumeButtonRect_.y - 12.f - popH;
     volumePopoverRect_ = Rect{px, py, popW, popH};
     const Rect pop{px, py + (below ? -1.f : 1.f) * (1.f - anim) * 6.f, popW, popH};
-    r.addBox(9, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.18f * anim),
-             popW * 0.5f);
     addGlassPanel(r, 9, pop, popW * 0.5f, anim);
     if (volumeOpen_) addRegion(0, volumePopoverRect_, CUR_ARROW);
     const Rect track{pop.x + pop.w * 0.5f - 3.f, pop.y + 20.f, 6.f, pop.h - 40.f};
@@ -2225,7 +2246,6 @@ void App::drawLikedMenu(Renderer& r) {
     if (my < 8.f) my = 8.f;
     my += (1.f - t) * 6.f;
     const Rect menu{mx, my, mw, mh};
-    r.addBox(4, Rect{menu.x + 2.f, menu.y + 6.f, menu.w, menu.h}, rgba(0x000000, 0.18f * t), 16.f);
     addGlassPanel(r, 4, menu, 16.f, t);
     addRegion(0, menu, CUR_ARROW);
     const char* labels[3] = {"Слушать с начала", "Перемешать плейлист", "Скачать список"};
@@ -2401,10 +2421,10 @@ void App::drawToast(Renderer& r) {
     const float fs = 12.2f;
     const std::string text = r.fitText(toast_, fs, static_cast<float>(width_) - 100.f);
     const float tw = r.textWidth(text, fs) + 34.f;
-    const float sw = sidebarW();
+    const bool fullWindow = expandedOpen_ || expandedAnim_ > 0.004f || authOverlay_;
+    const float sw = fullWindow ? 0.f : sidebarW();
     const float cy = 38.f;
     const Rect t{sw + (static_cast<float>(width_) - sw - tw) * 0.5f, cy - 18.f, tw, 36.f};
-    r.addBox(9, Rect{t.x + 2.f, t.y + 4.f, t.w, t.h}, rgba(0x000000, 0.20f * a), 14.f);
     addGlassPanel(r, 9, t, 13.f, a);
     drawCentered(r, 9, t.cx(), t.cy(), text, fs, rgba(0xf2eff0, a));
 }
@@ -2614,8 +2634,6 @@ void App::drawAuth(Renderer& r) {
     const float y = (H - ph) * 0.5f + (1.f - ease) * 16.f;
     const bool previousSuppressed = regionsSuppressed_;
     if (authClosing_) regionsSuppressed_ = true;
-    r.addShape(8, Rect{x + 2.f, y + 8.f, pw, ph}, 24.f, rgba(0x000000, 0.20f),
-               rgba(0x000000, 0.20f));
     addGlassPanel(r, 8, Rect{x, y, pw, ph}, 24.f);
     drawPageTitle(r, 8, x + 38.f, y + 30.f, "Вход в Яндекс Музыку", 27.f, pw - 76.f);
     const float tx = x + 38.f;
@@ -2746,7 +2764,6 @@ void App::drawWaveSearch(Renderer& r) {
     const int shown = std::min(maxRows, std::max(0, n - waveSearchScroll_));
     const float ph = n == 0 ? 62.f : static_cast<float>(shown) * rowH + 16.f;
     r.setGlobalAlpha(searchFade);
-    r.addBox(3, Rect{bx + 2.f, py + 6.f, bw, ph}, rgba(0x000000, 0.18f), 16.f);
     addGlassPanel(r, 3, Rect{bx, py, bw, ph}, 16.f);
     addRegion(RID_TRACK_MENU_BLOCK, Rect{bx, py, bw, ph}, CUR_ARROW);
     const bool pending =
@@ -2802,8 +2819,6 @@ void App::drawAddDialog(Renderer& r) {
         const float ph = 286.f;
         const float px = (W - pw) * 0.5f;
         const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
-        r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.20f * anim),
-                   rgba(0x000000, 0.20f * anim));
         addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
         addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
         r.addText(layer, px + 28.f, py + 26.f, "Добавить", 24.f, rgba(0xffffff), 0, anim);
@@ -2865,8 +2880,6 @@ void App::drawAddDialog(Renderer& r) {
     const float ph = 96.f + groupsH + 4.f + 46.f + 24.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
-    r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.20f * anim),
-               rgba(0x000000, 0.20f * anim));
     addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
     addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     r.addText(layer, px + 24.f, py + 24.f, "Новая волна", 24.f, rgba(0xffffff), 0, anim);
@@ -3074,8 +3087,6 @@ void App::drawContextMenu(Renderer& r) {
     if (my + mh > H - 8.f) my = contextMenuY_ - mh;
     my = clampf(my, 8.f, std::max(8.f, H - mh - 8.f));
     if (contextMenuOpen_) my += (1.f - anim) * 8.f;
-    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.18f * anim),
-               rgba(0x000000, 0.18f * anim));
     addGlassPanel(r, layer, Rect{mx, my, mw, mh}, 16.f, anim);
     addRegion(RID_CONTEXT_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
@@ -3098,8 +3109,6 @@ void App::drawWaveRename(Renderer& r) {
     const float ph = 320.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (waveRenameClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f * anim),
-               rgba(0x000000, 0.18f * anim));
     addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
     addRegion(RID_WAVE_RENAME_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
@@ -3167,8 +3176,6 @@ void App::drawTrackMenu(Renderer& r) {
         const float ph = 320.f;
         const float px = (W - pw) * 0.5f;
         const float py = (H - ph) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-        r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f),
-                   rgba(0x000000, 0.18f));
         addGlassPanel(r, 7, Rect{px, py, pw, ph}, 22.f);
         addRegion(RID_TRACK_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
         const float bx = px + 24.f;
@@ -3238,8 +3245,6 @@ void App::drawTrackMenu(Renderer& r) {
         mainYBase = clampf(mainYBase, 8.f, std::max(8.f, bottomLimit - mainH));
     }
     const float mainY = mainYBase + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(7, Rect{mx + 2.f, mainY + 8.f, mw, mainH}, 16.f, rgba(0x000000, 0.18f),
-               rgba(0x000000, 0.18f));
     addGlassPanel(r, 7, Rect{mx, mainY, mw, mainH}, 16.f);
     addRegion(RID_TRACK_MENU_BLOCK, Rect{mx, mainY, mw, mainH}, CUR_ARROW);
     float y = mainY + pad;
@@ -3297,8 +3302,6 @@ void App::drawTrackMenu(Renderer& r) {
         const float maxSy = std::max(8.f, bottomLimit - sh);
         const float sy = std::clamp(mainY + pad, 8.f, maxSy);
         const Rect subRect{sx, sy, sw, sh};
-        r.addShape(7, Rect{sx + 2.f, sy + 8.f, sw, sh}, 16.f,
-                   rgba(0x000000, 0.18f * subAnim), rgba(0x000000, 0.18f * subAnim));
         addGlassPanel(r, 7, subRect, 16.f, subAnim);
         addRegion(RID_TRACK_MENU_BLOCK, subRect, CUR_ARROW);
         float syy = sy + spad;
@@ -3350,8 +3353,6 @@ void App::drawPlaylistMenu(Renderer& r) {
         const float mh = pad * 2.f + rowH * static_cast<float>(count);
         const float mx = (W - mw) * 0.5f;
         const float my = (H - mh) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-        r.addShape(layer, Rect{mx + 2.f, my + 8.f, mw, mh}, 16.f, rgba(0x000000, 0.18f),
-                   rgba(0x000000, 0.18f));
         addGlassPanel(r, layer, Rect{mx, my, mw, mh}, 16.f);
         addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
         if (pl.liked) {
@@ -3372,8 +3373,6 @@ void App::drawPlaylistMenu(Renderer& r) {
     const float ph = playlistMenuPage_ == 1 ? 320.f : 286.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f),
-               rgba(0x000000, 0.18f));
     addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f);
     addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;

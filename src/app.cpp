@@ -1202,6 +1202,32 @@ void App::removeAccountPlaylistLocal(int index) {
 }
 
 void App::updateRemovals(double dt) {
+    if (playlistTrackGhost_.playlistIndex >= 0) {
+        const float before = clampf(playlistTrackGhost_.progress, 0.f, 1.f) * 0.32f;
+        playlistTrackGhost_.progress += static_cast<float>(dt) / 0.32f;
+        const float after = clampf(playlistTrackGhost_.progress, 0.f, 1.f) * 0.32f;
+        // The removed row fades away in place first; only then does the rest
+        // of the list slide up, so two rows never visibly overlap.
+        auto slideRemain = [](float elapsed) {
+            const float p = clampf((elapsed - 0.05f) / 0.27f, 0.f, 1.f);
+            return 1.f - p * p * (3.f - 2.f * p);
+        };
+        const float beforeRemain = slideRemain(before);
+        const float afterRemain = slideRemain(after);
+        const float scale = beforeRemain > 0.001f ? afterRemain / beforeRemain : 0.f;
+        for (auto it = playlistRowOffsets_.begin(); it != playlistRowOffsets_.end();) {
+            it->second *= scale;
+            if (it->second < 0.35f) {
+                it = playlistRowOffsets_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (playlistTrackGhost_.progress >= 1.f) {
+            playlistTrackGhost_ = TrackRemovalGhost{};
+            playlistRowOffsets_.clear();
+        }
+    }
     bool removedPlaylist = false;
     for (auto it = removals_.begin(); it != removals_.end();) {
         it->progress += static_cast<float>(dt / 0.32);
@@ -2160,6 +2186,10 @@ void App::openPlaylist(int index) {
     const auto& playlists = playlistsNow();
     if (index < 0 || index >= static_cast<int>(playlists.size())) return;
     cancelPendingPinnedPlay();
+    if (selectedPlaylist_ != index) {
+        playlistTrackGhost_ = TrackRemovalGhost{};
+        playlistRowOffsets_.clear();
+    }
     selectedPlaylist_ = index;
     goScreen(SCR_PLAYLIST);
     if (accountLibraryLoaded_ && index < static_cast<int>(accountPlaylists_.size())) {
@@ -2720,8 +2750,10 @@ void App::requestRemoveTrackFromPlaylist(int trackIndex) {
         return;
     }
     if (trackIndex < 0 || trackIndex >= trackCount()) return;
-    const Playlist& pl = accountPlaylists_[selectedPlaylist_];
+    Playlist& pl = accountPlaylists_[selectedPlaylist_];
     if (pl.kind <= 0 || pl.liked) return;
+    const auto row = std::find(pl.tracks.begin(), pl.tracks.end(), trackIndex);
+    if (row == pl.tracks.end()) return;
     LikeJob job;
     job.waveOp = 12;
     job.index = selectedPlaylist_;
@@ -2734,6 +2766,15 @@ void App::requestRemoveTrackFromPlaylist(int trackIndex) {
         likeJobs_.push_back(std::move(job));
     }
     likeCv_.notify_one();
+    // Remove the row immediately and let the list collapse while the request
+    // is in flight. A failed request reloads the server's copy of the playlist.
+    const int position = static_cast<int>(row - pl.tracks.begin());
+    pl.tracks.erase(row);
+    if (pl.trackCount > 0) --pl.trackCount;
+    playlistTrackGhost_ = TrackRemovalGhost{selectedPlaylist_, trackIndex, position, 0.f};
+    for (int i = position; i < static_cast<int>(pl.tracks.size()); ++i) {
+        playlistRowOffsets_[pl.tracks[i]] += 58.f;
+    }
     toast("Удаляю трек из плейлиста…");
 }
 
@@ -3843,8 +3884,10 @@ void App::tick(double now, double dt) {
                             return ti >= 0 && ti < trackCount() &&
                                    track(ti).yandexId == outcome.trackId;
                         });
-                    if (it != pl.tracks.end()) pl.tracks.erase(it);
-                    if (pl.trackCount > 0) pl.trackCount -= 1;
+                    if (it != pl.tracks.end()) {
+                        pl.tracks.erase(it);
+                        if (pl.trackCount > 0) pl.trackCount -= 1;
+                    }
                     if (screen_ == SCR_PLAYLIST && selectedPlaylist_ == playlistIndex) {
                         requestPlaylistTracks(playlistIndex);
                     }
@@ -4305,6 +4348,8 @@ void App::goScreen(Screen screen) {
         likedMenuOpen_ = false;
         return;
     }
+    playlistTrackGhost_ = TrackRemovalGhost{};
+    playlistRowOffsets_.clear();
     screen_ = screen;
     screenChangedAt_ = now_;
     lastListTop_ = -1.f;
