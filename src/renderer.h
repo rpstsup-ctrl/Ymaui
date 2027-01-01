@@ -58,6 +58,7 @@ public:
     void addFill(int layer, Rect rect, float radius, float fraction, Col top, Col bottom,
                  float alpha = 1.f);
     void addIcon(int layer, Rect rect, int slot, Col tint, float alpha = 1.f);
+    void addBackdropBlur(int layer, Rect rect, float radius, float alpha = 1.f);
     void setClip(int layer, Rect rect);
     void updateTitleMask(int w, int h);
     bool end();
@@ -101,6 +102,11 @@ private:
         std::vector<GlyphVertex> glyphs;
         std::vector<ArtDraw> arts;
     };
+    struct BackdropRequest {
+        Rect rect;
+        float radius = 0.f;
+        float alpha = 1.f;
+    };
 
     bool createDeviceAndSwap(HWND hwnd, int width, int height);
     bool createResources();
@@ -116,6 +122,7 @@ private:
     bool ensureDynamic(ID3D11Buffer** buffer, size_t& capacity, size_t needed);
     void emitShape(int layer, Rect r, float radius, Col top, Col bottom, float border, Col bc);
     void drawArt(const ArtDraw& a);
+    void applyBackdrop(int layer);
     bool buildTitleMaskTexture(int w, int h);
 
     HWND hwnd_ = nullptr;
@@ -141,6 +148,8 @@ private:
     ID3D11PixelShader* psCover_ = nullptr;
     ID3D11PixelShader* psImage_ = nullptr;
     ID3D11PixelShader* psFill_ = nullptr;
+    ID3D11PixelShader* psBlur_ = nullptr;
+    ID3D11PixelShader* psBackdrop_ = nullptr;
     ID3D11InputLayout* layoutShape_ = nullptr;
     ID3D11InputLayout* layoutGlyph_ = nullptr;
 
@@ -154,6 +163,13 @@ private:
     ID3D11ShaderResourceView* titleSrv_ = nullptr;
     ID3D11Texture2D* dummyTex_ = nullptr;
     ID3D11ShaderResourceView* dummySrv_ = nullptr;
+    ID3D11Texture2D* backdropTexA_ = nullptr;
+    ID3D11Texture2D* backdropTexB_ = nullptr;
+    ID3D11RenderTargetView* backdropRtvA_ = nullptr;
+    ID3D11RenderTargetView* backdropRtvB_ = nullptr;
+    ID3D11ShaderResourceView* backdropSrvA_ = nullptr;
+    ID3D11ShaderResourceView* backdropSrvB_ = nullptr;
+    bool backdropOk_ = false;
     int titleMaskW_ = 0;
     int titleMaskH_ = 0;
 
@@ -178,6 +194,7 @@ private:
     Layer layers_[kLayers];
     std::vector<ShapeVertex> shapeBatch_;
     std::vector<GlyphVertex> glyphBatch_;
+    std::vector<BackdropRequest> backdropReqs_[kLayers];
     size_t shapeStart_[kLayers]{};
     size_t shapeCount_[kLayers]{};
     size_t glyphStart_[kLayers]{};

@@ -572,6 +572,10 @@ void App::loadRendererAssets() {
         {ICON_ARROW_LEFT, "arrow_left"},     {ICON_BRAND, "Ymaui_wordmark_small"},
         {ICON_BRAND_LARGE, "Ymaui_wordmark"}, {ICON_PIN, "pin"},
         {ICON_REPEAT, "repeat"},             {ICON_CHEVRON_DOWN, "chevron_down"},
+        {ICON_MENU_ADD_PLAYLIST, "menu_add_playlist"}, {ICON_MENU_WAVE, "menu_wave"},
+        {ICON_MENU_DISLIKE, "menu_dislike"},           {ICON_MENU_TRASH, "menu_trash"},
+        {ICON_MENU_EDIT, "menu_edit"},                 {ICON_MENU_PLUS, "menu_plus"},
+        {ICON_MENU_CHEVRON_RIGHT, "menu_chevron_right"},
     };
     for (const auto& ic : icons) {
         const int iconDim = (ic.slot == ICON_BRAND || ic.slot == ICON_BRAND_LARGE) ? 0 : 64;
@@ -2596,6 +2600,7 @@ void App::openTrackMenu(int index) {
     trackMenuPage_ = 0;
     trackMenuScroll_ = 0;
     trackMenuAnim_ = 0.f;
+    trackSubmenuAnim_ = 0.f;
     trackMenuClosing_ = false;
     playlistName_.clear();
     newPlaylistOpen_ = false;
@@ -3318,6 +3323,10 @@ void App::tick(double now, double dt) {
     };
     stepMenuAnim(trackMenuAnim_, (trackMenuIndex_ >= 0 || newPlaylistOpen_) && !trackMenuClosing_,
                  15.f, 28.f);
+    stepMenuAnim(trackSubmenuAnim_,
+                 trackMenuIndex_ >= 0 && trackMenuPage_ == 1 && !trackMenuClosing_ &&
+                     !newPlaylistOpen_,
+                 20.f, 26.f);
     {
         const bool modal =
             authOverlay_ || addDialogMode_ != 0 || trackMenuIndex_ >= 0 || newPlaylistOpen_ ||
@@ -3370,6 +3379,7 @@ void App::tick(double now, double dt) {
         newPlaylistOpen_ = false;
         trackMenuPage_ = 0;
         trackMenuAnim_ = 0.f;
+        trackSubmenuAnim_ = 0.f;
         playlistName_.clear();
     }
     stepMenuAnim(playlistMenuAnim_, playlistMenuPage_ >= 0 && !playlistMenuClosing_, 15.f, 28.f);
@@ -4759,6 +4769,7 @@ void App::invoke(int id) {
                 trackMenuIndex_ = -1;
                 trackMenuPage_ = 2;
                 trackMenuAnim_ = 0.f;
+                trackSubmenuAnim_ = 0.f;
                 trackMenuClosing_ = false;
                 settingsOpen_ = false;
                 volumeOpen_ = false;
@@ -4925,13 +4936,28 @@ void App::invoke(int id) {
             break;
         case RID_TRACK_MENU_ADD_PLAYLIST:
             if (trackMenuIndex_ >= 0) {
-                if (likeToken_.empty()) {
+                if (trackMenuPage_ == 1) {
+                    trackMenuPage_ = 0;
+                } else if (likeToken_.empty()) {
                     toast("Нужно войти в аккаунт Яндекс Музыки");
                 } else if (!accountLibraryLoaded_) {
                     toast("Библиотека ещё загружается — попробуйте через секунду");
                     requestAccountLibrary();
                 } else {
                     trackMenuPage_ = 1;
+                    trackMenuScroll_ = 0;
+                }
+            }
+            break;
+        case RID_TRACK_MENU_ADD_LIKED:
+            if (trackMenuIndex_ >= 0) {
+                const int idx = trackMenuIndex_;
+                if (idx >= 0 && idx < static_cast<int>(liked_.size()) && liked_[idx]) {
+                    closeTrackMenu();
+                    toast("Уже в «Мне нравится»");
+                } else {
+                    closeTrackMenu();
+                    toggleLike(idx);
                 }
             }
             break;
@@ -4965,6 +4991,8 @@ void App::invoke(int id) {
             break;
         case RID_TRACK_MENU_CREATE:
             trackMenuPage_ = 2;
+            trackSubmenuAnim_ = 0.f;
+            trackMenuAnim_ = 0.f;
             playlistName_.clear();
             break;
         case RID_TRACK_MENU_SUBMIT: {
@@ -4990,8 +5018,14 @@ void App::invoke(int id) {
         case RID_TRACK_MENU_BACK:
             if (newPlaylistOpen_) {
                 closeTrackMenu();
-            } else {
+            } else if (trackMenuPage_ == 2) {
+                trackMenuPage_ = 1;
+                trackSubmenuAnim_ = 0.f;
+                trackMenuAnim_ = 0.f;
+            } else if (trackMenuPage_ == 1) {
                 trackMenuPage_ = 0;
+            } else {
+                closeTrackMenu();
             }
             break;
         case RID_TRACK_MENU_CLOSE:
@@ -5026,7 +5060,6 @@ void App::invoke(int id) {
                 toast(shuffle_ ? "Перемешивание включено" : "Перемешивание выключено");
                 break;
             case RID_VOLUME_BTN:
-            case RID_MINI_VOLUME:
             case RID_EXPANDED_VOLUME:
                 toggleMute();
                 break;
@@ -5481,8 +5514,12 @@ void App::mouseWheel(int delta) {
         waveRenameOpen_ || expandedOpen_ || expandedAnim_ > 0.004f) return;
     if (newPlaylistOpen_) return;
     if (trackMenuIndex_ >= 0 && trackMenuPage_ == 1) {
-        const int maxScroll =
-            std::max(0, static_cast<int>(accountPlaylists_.size()) - 8);
+        int ownCount = 0;
+        while (ownCount < static_cast<int>(accountPlaylists_.size()) &&
+               !accountPlaylists_[ownCount].liked) {
+            ++ownCount;
+        }
+        const int maxScroll = std::max(0, ownCount - 8);
         int steps = delta / 120;
         if (steps == 0 && delta != 0) steps = delta > 0 ? 1 : -1;
         trackMenuScroll_ = std::clamp(trackMenuScroll_ - steps, 0, maxScroll);
@@ -5637,6 +5674,8 @@ void App::keyDown(int vk) {
                 }
             } else if (vk == VK_ESCAPE) {
                 trackMenuPage_ = 1;
+                trackSubmenuAnim_ = 0.f;
+                trackMenuAnim_ = 0.f;
             }
             return;
         }

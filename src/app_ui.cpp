@@ -23,6 +23,12 @@ void addHazySurface(Renderer& r, int layer, Rect rect, float radius, float hover
                rgba(0xffffff, std::min(0.34f, base - 0.02f) * alpha));
 }
 
+void addGlassPanel(Renderer& r, int layer, Rect rect, float radius, float alpha = 1.f) {
+    r.addBackdropBlur(layer, rect, radius, alpha);
+    r.addShape(layer, rect, radius, rgba(0x1c1c1c, 0.64f * alpha),
+               rgba(0x141414, 0.62f * alpha));
+}
+
 std::string countLabel(int n) {
     int a = std::abs(n) % 100;
     int b = std::abs(n) % 10;
@@ -162,11 +168,40 @@ void App::drawRoundButton(Renderer& r, int layer, Rect rect, int regionId, bool 
                    active ? 0.015f : 0.f);
 }
 
+void App::drawMenuItem(Renderer& r, int layer, Rect row, int rid, int iconSlot,
+                       const std::string& label, bool chevron, bool danger, float alpha) {
+    const float h = hoverAmt(rid);
+    if (h > 0.01f) {
+        r.addBox(layer, row, rgba(0xffffff, 0.08f * h * alpha), 9.f);
+    }
+    if (iconSlot > 0) {
+        const Col iconBase = danger ? rgba(0xffb0a4, 0.82f) : rgba(0xe9e5e1, 0.74f);
+        const Col iconCol = mixc(iconBase, rgba(0xffffff), h);
+        drawIcon(r, layer, iconSlot, Rect{row.x + 14.f, row.cy() - 9.f, 18.f, 18.f}, iconCol,
+                 alpha);
+    }
+    const float labelX = iconSlot == 0 ? row.x + 14.f : row.x + 44.f;
+    const float labelW = row.right() - (chevron ? 36.f : 16.f) - labelX;
+    const Col labelBase = danger ? rgba(0xffc3b8, 0.88f) : rgba(0xf1edf0, 0.82f);
+    const Col labelCol = mixc(labelBase, rgba(0xffffff), h);
+    r.addText(layer, labelX, row.cy() - 0.53f * 13.5f,
+              r.fitText(label, 13.5f, std::max(8.f, labelW)), 13.5f, labelCol, 0, alpha);
+    if (chevron) {
+        const Col cc = mixc(rgba(0xe9e5e1, 0.52f), rgba(0xffffff, 0.95f), h);
+        if (!drawIcon(r, layer, ICON_MENU_CHEVRON_RIGHT,
+                      Rect{row.right() - 26.f, row.cy() - 8.f, 16.f, 16.f}, cc, alpha)) {
+            drawCentered(r, layer, row.right() - 16.f, row.cy(), ">", 15.f, cc, alpha);
+        }
+    }
+    addRegion(rid, row, CUR_HAND);
+}
+
 void App::drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool primary, float iconScale,
                          float alpha) {
     const float h = hoverAmt(regionId);
     const float press = pressedId_ == regionId ? 1.f : 0.f;
     const float visual = clampf(playVisual_, 0.f, 1.f);
+    r.addBackdropBlur(layer, rect, rect.w * 0.5f, alpha);
     drawRoundButton(r, layer, rect, regionId, false, pressedId_ == regionId, alpha);
     if (visual > 0.004f) {
         const float fill = visual * alpha;
@@ -180,8 +215,8 @@ void App::drawPlayButton(Renderer& r, int layer, Rect rect, int regionId, bool p
             top = brighten(top, 0.90f);
             bot = brighten(bot, 0.90f);
         }
-        top.a = (1.f - visual) * alpha;
-        bot.a = (1.f - visual) * alpha;
+        top.a = (1.f - visual) * alpha * 0.70f;
+        bot.a = (1.f - visual) * alpha * 0.70f;
         r.addShape(layer, rect, rect.w * 0.5f, top, bot);
     }
     const float isz = rect.w * iconScale * (primary ? 0.44f : 0.50f);
@@ -234,8 +269,8 @@ void App::drawSidebarContent(Renderer& r, int layer) {
         const bool clearing =
             waveQuery_.empty() && !searchDismissQuery_.empty() && searchAnim_ > 0.004f;
         const float searchFade = easeOutCubic(clampf(searchAnim_, 0.f, 1.f));
-        r.addShape(layer, sb, 19.f, rgba(0x1b1b1e, 0.96f), rgba(0x141416, 0.96f), 1.1f,
-                   focused ? rgba(0xffe500, 0.44f) : rgba(0xc6c2c0, 0.14f));
+        addHazySurface(r, layer, sb, 19.f, hoverAmt(RID_WAVE_SEARCH), 0.f, 1.f,
+                       focused ? 0.035f : 0.f);
         drawSearchIcon(r, layer, sb.x + 20.f, sb.cy(),
                        focused ? rgba(0xffe500) : rgba(0xb7b3af));
         const float tx = sb.x + 38.f;
@@ -262,7 +297,7 @@ void App::drawSidebarContent(Renderer& r, int layer) {
             const float size = 24.f * (0.64f + 0.36f * xvis);
             const Rect cb{sb.right() - 29.f + (24.f - size) * 0.5f,
                           sb.y + 7.f + (24.f - size) * 0.5f, size, size};
-            r.addShape(layer, cb, size * 0.5f, rgba(0x303034, xvis), rgba(0x28282c, xvis));
+            addHazySurface(r, layer, cb, size * 0.5f, 0.f, 0.f, xvis);
             if (!drawIcon(r, layer, ICON_CLOSE,
                           Rect{cb.cx() - 6.f, cb.cy() - 6.f, 12.f, 12.f},
                           rgba(0xe6e2de, xvis))) {
@@ -709,6 +744,7 @@ void App::drawWaveSourcePill(Renderer& r, float cx, float alpha) {
     const float pillH = std::max(coverS + 16.f, textH + 26.f);
     const float py = 22.f - (1.f - alpha) * 10.f;
     const Rect pill{cx - pillW * 0.5f, py, pillW, pillH};
+    r.addBackdropBlur(2, pill, std::min(pillH * 0.5f, 34.f), alpha);
     r.addShape(2, pill, std::min(pillH * 0.5f, 34.f), rgba(0x0d0d0f, 0.62f * alpha),
                rgba(0x151517, 0.64f * alpha));
 
@@ -776,12 +812,20 @@ void App::drawWave(Renderer& r) {
     const Rect setRect{likeRect.x + round + gap, rowCY - round * 0.5f, round, round};
     volumeButtonRect_ = volRect;
 
+    // The primary wave controls sit directly over the animated aura, so their
+    // hazy fills get a real backdrop blur too.
+    r.addBackdropBlur(2, volRect, volRect.w * 0.5f);
+    r.addBackdropBlur(2, shufRect, shufRect.w * 0.5f);
+    r.addBackdropBlur(2, setRect, setRect.w * 0.5f);
+
     const float playD = clampf(H * 0.082f, 58.f, 80.f);
     const float ctrlCY = metaTop + pillH + (tight ? 12.f : 16.f) + playD * 0.5f;
     const float skipOff = playD * 0.5f + 48.f * 0.95f;
     const Rect prevHit{cx - skipOff - 24.f, ctrlCY - 24.f, 48.f, 48.f};
     const Rect nextHit{cx + skipOff - 24.f, ctrlCY - 24.f, 48.f, 48.f};
     const Rect playRect{cx - playD * 0.5f, ctrlCY - playD * 0.5f, playD, playD};
+    r.addBackdropBlur(2, prevHit, prevHit.w * 0.5f);
+    r.addBackdropBlur(2, nextHit, nextHit.w * 0.5f);
 
     // The large moving backdrop and the extruded title are pure pixel-shader work.
     const Rect auraRect{mainX, H * 0.44f - H * 0.56f, mainW, H * 1.12f};
@@ -864,7 +908,7 @@ void App::drawWave(Renderer& r) {
     addRegion(RID_SHUFFLE, shufRect, CUR_HAND);
 
     // Current-track capsule.
-    r.addShape(2, pillRect, pillH * 0.5f, rgba(0xffffff, 0.09f), rgba(0xffffff, 0.06f));
+    addGlassPanel(r, 2, pillRect, pillH * 0.5f);
     const Track& cur = track(current_);
     const double dur = currentDuration();
     const double prog = std::clamp(shownProgress(), 0.0, dur);
@@ -917,6 +961,7 @@ void App::drawWave(Renderer& r) {
                         likeRect.y - likeRect.h * 0.03f * likePop,
                         likeRect.w * (1.f + 0.06f * likePop),
                         likeRect.h * (1.f + 0.06f * likePop)};
+    r.addBackdropBlur(2, likeDraw, likeDraw.w * 0.5f);
     drawRoundButton(r, 2, likeDraw, RID_LIKE_CURRENT, liked_[current_] != 0,
                     pressedId_ == RID_LIKE_CURRENT);
     {
@@ -1108,7 +1153,7 @@ void App::drawCollection(Renderer& r) {
     const float tabW = r.textWidth(tab, tabFont, true) + 30.f;
     const float tabY = top + titleSize * 1.28f + 14.f;
     const Rect tabRect{x, tabY, tabW, tabH};
-    r.addShape(1, tabRect, tabH * 0.5f, rgba(0x202024), rgba(0x1c1c20), 1.f, rgba(0xffffff, 0.05f));
+    addHazySurface(r, 1, tabRect, tabH * 0.5f, 0.f, 0.f);
     r.addText(1, tabRect.cx(), tabRect.cy() - 0.53f * tabFont, tab, tabFont, rgba(0xf2efec), 1, 1.f,
               r.hasBoldUi());
 
@@ -1487,10 +1532,7 @@ void App::drawLiked(Renderer& r) {
     const float searchY = top + coverSize + 22.f;
     const Rect searchRect{x, searchY, contentW, 46.f};
     const float sh = hoverAmt(RID_SEARCH);
-    const Col sBorder = searchFocused_ ? rgba(0xffe500, 0.95f)
-                                       : mixc(rgba(0xffffff, 0.16f), rgba(0xffffff, 0.30f), sh);
-    r.addShape(1, searchRect, 23.f, rgba(0x17171a), rgba(0x111113), searchFocused_ ? 1.6f : 1.1f,
-               sBorder);
+    addHazySurface(r, 1, searchRect, 23.f, sh, 0.f, 1.f, searchFocused_ ? 0.035f : 0.f);
     drawSearchIcon(r, 1, searchRect.x + 24.f, searchRect.cy(),
                    searchFocused_ ? rgba(0xffe500) : rgba(0xb4b1ad));
     const float qx = searchRect.x + 48.f;
@@ -1759,9 +1801,7 @@ void App::drawMiniPlayer(Renderer& r) {
     const float y = static_cast<float>(height_) - h;
     const float bw = static_cast<float>(width_) - sw;
     const Rect bar{sw, y, bw, h};
-    r.addShape(3, Rect{bar.x, bar.y, bar.w, bar.h + 18.f}, 0.f, rgba(0x121214, 0.975f),
-               rgba(0x0d0d10, 0.985f));
-    r.addBox(3, Rect{bar.x, bar.y, bar.w, 1.2f}, rgba(0xffffff, 0.08f));
+    addGlassPanel(r, 3, Rect{bar.x, bar.y, bar.w, bar.h + 18.f}, 0.f);
     addRegion(0, bar, CUR_ARROW);
 
     const float x0 = bar.x + 20.f;
@@ -1854,19 +1894,6 @@ void App::drawMiniPlayer(Renderer& r) {
         }
     }
     addRegion(RID_MINI_LIKE, likeR, CUR_HAND);
-
-    const Rect volR{bar.right() - 16.f - 32.f, cy - 16.f, 32.f, 32.f};
-    volumeButtonRect_ = volR;
-    {
-        const float hv = hoverCircle(volR, RID_MINI_VOLUME);
-        const Col vc = mixc(rgba(volume_ <= 0.001f ? 0x8e8b8d : 0xc5c1bd), rgba(0xffffff), hv);
-        if (!drawIcon(r, 3, volume_ <= 0.001f ? ICON_VOLUME_OFF : ICON_VOLUME,
-                      Rect{volR.cx() - 9.f, cy - 9.f, 18.f, 18.f}, vc)) {
-            drawMultiline(r, 3, volR.cx(), cy,
-                          {"   /|", "  / |", " /  |))", "/___|))"}, 8.4f, 7.7f, vc);
-        }
-    }
-    addRegion(RID_MINI_VOLUME, volR, CUR_HAND);
 
     const Rect sk{bar.x + 20.f, bar.y + h - 5.f, bar.w - 40.f, 3.f};
     const double dur = currentDuration();
@@ -2035,6 +2062,7 @@ void App::drawExpandedPlayer(Renderer& r) {
         r.addShape(controlLayer, cover, 14.f, rgba(0x000000, 0.34f * controls),
                    rgba(0x000000, 0.50f * controls));
         auto glass = [&](const Rect& rr, int rid) {
+            r.addBackdropBlur(controlLayer, rr, rr.w * 0.5f, controls);
             drawRoundButton(r, controlLayer, rr, rid, false, pressedId_ == rid, controls);
             addRegion(rid, rr, CUR_HAND);
         };
@@ -2161,10 +2189,9 @@ void App::drawVolumePopover(Renderer& r) {
     const float py = below ? volumeButtonRect_.bottom() + 12.f : volumeButtonRect_.y - 12.f - popH;
     volumePopoverRect_ = Rect{px, py, popW, popH};
     const Rect pop{px, py + (below ? -1.f : 1.f) * (1.f - anim) * 6.f, popW, popH};
-    r.addBox(9, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.22f * anim),
+    r.addBox(9, Rect{pop.x + 2.f, pop.y + 5.f, pop.w, pop.h}, rgba(0x000000, 0.18f * anim),
              popW * 0.5f);
-    r.addShape(9, pop, popW * 0.5f, rgba(0x1c1c1f, 0.74f * anim),
-               rgba(0x111113, 0.72f * anim));
+    addGlassPanel(r, 9, pop, popW * 0.5f, anim);
     if (volumeOpen_) addRegion(0, volumePopoverRect_, CUR_ARROW);
     const Rect track{pop.x + pop.w * 0.5f - 3.f, pop.y + 20.f, 6.f, pop.h - 40.f};
     r.addBox(9, track, rgba(0xffffff, 0.10f * anim), 3.f);
@@ -2188,30 +2215,32 @@ void App::drawVolumePopover(Renderer& r) {
 
 void App::drawLikedMenu(Renderer& r) {
     if (!likedMenuOpen_ || screen_ != SCR_LIKED) return;
+    const float t = easeOutCubic(
+        clampf(static_cast<float>((now_ - likedMenuAt_) / 0.16), 0.f, 1.f));
+    if (t <= 0.003f) return;
     addRegion(RID_MENU_DISMISS, Rect{0.f, 0.f, static_cast<float>(width_), static_cast<float>(height_)},
               CUR_ARROW);
     const float mw = 252.f;
     const float itemH = 42.f;
-    const float pad = 6.f;
+    const float pad = 8.f;
     const float mh = itemH * 3.f + pad * 2.f;
     const float mx = clampf(likedMoreRect_.cx() - mw * 0.5f, sidebarW() + 12.f,
                             static_cast<float>(width_) - mw - 12.f);
     float my = likedMoreRect_.bottom() + 8.f;
     if (my + mh > static_cast<float>(height_) - 82.f) my = likedMoreRect_.y - mh - 8.f;
     if (my < 8.f) my = 8.f;
+    my += (1.f - t) * 6.f;
     const Rect menu{mx, my, mw, mh};
-    r.addBox(4, Rect{menu.x + 2.f, menu.y + 5.f, menu.w, menu.h}, rgba(0x000000, 0.32f), 14.f);
-    r.addShape(4, menu, 14.f, rgba(0x1a1a1c, 0.84f), rgba(0x121214, 0.82f));
+    r.addBox(4, Rect{menu.x + 2.f, menu.y + 6.f, menu.w, menu.h}, rgba(0x000000, 0.18f * t), 16.f);
+    addGlassPanel(r, 4, menu, 16.f, t);
     addRegion(0, menu, CUR_ARROW);
     const char* labels[3] = {"Слушать с начала", "Перемешать плейлист", "Скачать список"};
     const int ids[3] = {RID_MENU_RESTART, RID_MENU_SHUFFLE, RID_MENU_DOWNLOAD};
+    const int icons[3] = {ICON_PLAY_PLAIN, ICON_SHUFFLE, ICON_DOWNLOAD};
     for (int i = 0; i < 3; ++i) {
         const Rect ir{menu.x + pad, menu.y + pad + static_cast<float>(i) * itemH, menu.w - pad * 2.f,
                       itemH};
-        const float h = hoverAmt(ids[i]);
-        addHazySurface(r, 4, ir, 8.f, h, pressedId_ == ids[i] ? 1.f : 0.f);
-        r.addText(4, ir.x + 12.f, ir.cy() - 0.53f * 13.2f, labels[i], 13.2f, rgba(0xf0edf0));
-        addRegion(ids[i], ir, CUR_HAND);
+        drawMenuItem(r, 4, ir, ids[i], icons[i], labels[i], false, false, t);
     }
 }
 
@@ -2230,9 +2259,8 @@ void App::drawSettings(Renderer& r) {
 
     // Register the backdrop first; panel background is registered after it and blocks the click.
     addRegion(RID_SETTINGS_BACKDROP, Rect{0.f, 0.f, W, H}, CUR_ARROW);
-    r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * ease));
-    r.addShape(6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, rgba(0x18181b), rgba(0x111113));
-    r.addBox(6, Rect{panelX, 0.f, 1.3f, H}, rgba(0xffffff, 0.10f));
+    r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.28f * ease));
+    addGlassPanel(r, 6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, ease);
     addRegion(0, Rect{panelX, 0.f, pw, H}, CUR_ARROW);
 
     const float titleSize = 22.5f;
@@ -2382,9 +2410,8 @@ void App::drawToast(Renderer& r) {
     const float sw = sidebarW();
     const float cy = 38.f;
     const Rect t{sw + (static_cast<float>(width_) - sw - tw) * 0.5f, cy - 18.f, tw, 36.f};
-    r.addBox(9, Rect{t.x + 2.f, t.y + 4.f, t.w, t.h}, rgba(0x000000, 0.35f * a), 14.f);
-    r.addShape(9, t, 13.f, rgba(0x252529, 0.97f * a), rgba(0x1c1c20, 0.97f * a), 1.f,
-               rgba(0xffffff, 0.12f * a));
+    r.addBox(9, Rect{t.x + 2.f, t.y + 4.f, t.w, t.h}, rgba(0x000000, 0.20f * a), 14.f);
+    addGlassPanel(r, 9, t, 13.f, a);
     drawCentered(r, 9, t.cx(), t.cy(), text, fs, rgba(0xf2eff0, a));
 }
 
@@ -2397,9 +2424,8 @@ void App::drawGeneralSettings(Renderer& r) {
     const float pw = std::min(430.f, W - 40.f);
     const float panelX = W - pw * ease;
     addRegion(RID_SETTINGS_BACKDROP, Rect{0.f, 0.f, W, H}, CUR_ARROW);
-    r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * ease));
-    r.addShape(6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, rgba(0x18181b), rgba(0x111113));
-    r.addBox(6, Rect{panelX, 0.f, 1.3f, H}, rgba(0xffffff, 0.10f));
+    r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.28f * ease));
+    addGlassPanel(r, 6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, ease);
     addRegion(0, Rect{panelX, 0.f, pw, H}, CUR_ARROW);
 
     const float bx = panelX + 24.f;
@@ -2422,7 +2448,7 @@ void App::drawGeneralSettings(Renderer& r) {
         {
             const Rect row{bx, y, bw, 64.f};
             const float h = hoverAmt(RID_SETTINGS_BRIGHTNESS);
-            addHazySurface(r, 6, row, 12.f, h, 0.f);
+            if (h > 0.01f) r.addBox(6, row, rgba(0xffffff, 0.08f * h), 12.f);
             r.addText(6, bx + 16.f, y + 13.f, "Яркость", 14.f, rgba(0xf1edf0));
             const std::string value = std::to_string(appBrightness_) + "%";
             const float valueW = r.textWidth(value, 13.f);
@@ -2446,7 +2472,7 @@ void App::drawGeneralSettings(Renderer& r) {
         auto toggleRow = [&](const std::string& label, bool value, int rid) {
         const Rect row{bx, y, bw, 48.f};
         const float h = hoverAmt(rid);
-        addHazySurface(r, 6, row, 12.f, h, pressedId_ == rid ? 1.f : 0.f);
+        if (h > 0.01f) r.addBox(6, row, rgba(0xffffff, 0.08f * h), 12.f);
         r.addText(6, bx + 16.f, y + 14.f, label, 14.f, rgba(0xf1edf0));
         const Col sc = value ? rgba(0xffe500) : rgba(0x85817f);
         const float sw = r.textWidth(value ? "Вкл" : "Выкл", 13.f);
@@ -2586,18 +2612,17 @@ void App::drawAuth(Renderer& r) {
     addRegion(RID_AUTH_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     const float ease = easeOutCubic(clampf(authAnim_, 0.f, 1.f));
     if (ease <= 0.003f) return;
+    r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.42f * ease));
     r.setGlobalAlpha(ease);
-    r.addBox(8, Rect{0.f, 0.f, W, H}, rgba(0x050506, 0.84f));
     const float pw = std::min(640.f, W - 40.f);
     const float ph = std::min(520.f, H - 40.f);
     const float x = (W - pw) * 0.5f;
     const float y = (H - ph) * 0.5f + (1.f - ease) * 16.f;
     const bool previousSuppressed = regionsSuppressed_;
     if (authClosing_) regionsSuppressed_ = true;
-    r.addShape(8, Rect{x + 2.f, y + 8.f, pw, ph}, 24.f, rgba(0x000000, 0.42f),
-               rgba(0x000000, 0.42f));
-    r.addShape(8, Rect{x, y, pw, ph}, 24.f, rgba(0x1b1b1e), rgba(0x111114), 1.2f,
-               rgba(0xffffff, 0.10f));
+    r.addShape(8, Rect{x + 2.f, y + 8.f, pw, ph}, 24.f, rgba(0x000000, 0.20f),
+               rgba(0x000000, 0.20f));
+    addGlassPanel(r, 8, Rect{x, y, pw, ph}, 24.f);
     drawPageTitle(r, 8, x + 38.f, y + 30.f, "Вход в Яндекс Музыку", 27.f, pw - 76.f);
     const float tx = x + 38.f;
     const float tw = pw - 76.f;
@@ -2727,8 +2752,8 @@ void App::drawWaveSearch(Renderer& r) {
     const int shown = std::min(maxRows, std::max(0, n - waveSearchScroll_));
     const float ph = n == 0 ? 62.f : static_cast<float>(shown) * rowH + 16.f;
     r.setGlobalAlpha(searchFade);
-    r.addShape(3, Rect{bx, py, bw, ph}, 16.f, rgba(0x1a1a1c, 0.84f),
-               rgba(0x121214, 0.82f));
+    r.addBox(3, Rect{bx + 2.f, py + 6.f, bw, ph}, rgba(0x000000, 0.18f), 16.f);
+    addGlassPanel(r, 3, Rect{bx, py, bw, ph}, 16.f);
     addRegion(RID_TRACK_MENU_BLOCK, Rect{bx, py, bw, ph}, CUR_ARROW);
     const bool pending =
         !closing && !likeToken_.empty() &&
@@ -2775,7 +2800,7 @@ void App::drawAddDialog(Renderer& r) {
     const float anim = easeOutCubic(clampf(addDialogAnim_, 0.f, 1.f));
     if (anim <= 0.003f) return;
     const int layer = 6;
-    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.66f * anim));
+    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.32f * anim));
     addRegion(RID_ADD_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
 
     if (addDialogMode_ == 1) {
@@ -2783,17 +2808,16 @@ void App::drawAddDialog(Renderer& r) {
         const float ph = 286.f;
         const float px = (W - pw) * 0.5f;
         const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
-        r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
-                   rgba(0x000000, 0.38f * anim));
-        r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
-                   rgba(0x111114, 0.84f * anim));
+        r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.20f * anim),
+                   rgba(0x000000, 0.20f * anim));
+        addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
         addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
         r.addText(layer, px + 28.f, py + 26.f, "Добавить", 24.f, rgba(0xffffff), 0, anim);
         r.addText(layer, px + 28.f, py + 62.f, "Что создать?", 12.5f, rgba(0x9d9997), 0, anim);
         auto option = [&](float y, const std::string& title, const std::string& sub, int rid) {
             const Rect row{px + 24.f, y, pw - 48.f, 76.f};
             const float h = hoverAmt(rid);
-            addHazySurface(r, layer, row, 18.f, h, false, anim);
+            if (h > 0.01f) r.addBox(layer, row, rgba(0xffffff, 0.08f * h * anim), 16.f);
             r.addText(layer, row.x + 20.f, y + 16.f, title, 17.f, rgba(0xffffff), 0, anim);
             r.addText(layer, row.x + 20.f, y + 44.f, sub, 12.f, rgba(0x999592), 0, anim);
             const Rect orbRect{row.right() - 54.f, row.cy() - 15.f, 30.f, 30.f};
@@ -2847,10 +2871,9 @@ void App::drawAddDialog(Renderer& r) {
     const float ph = 96.f + groupsH + 4.f + 46.f + 24.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (addDialogClosing_ ? 0.f : (1.f - anim) * 14.f);
-    r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.38f * anim),
-               rgba(0x000000, 0.38f * anim));
-    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
-               rgba(0x111114, 0.84f * anim));
+    r.addShape(layer, Rect{px + 2.f, py + 9.f, pw, ph}, 22.f, rgba(0x000000, 0.20f * anim),
+               rgba(0x000000, 0.20f * anim));
+    addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
     addRegion(RID_ADD_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     r.addText(layer, px + 24.f, py + 24.f, "Новая волна", 24.f, rgba(0xffffff), 0, anim);
     r.addText(layer, px + 24.f, py + 62.f, "Выберите настройки и нажмите «Готово»", 12.5f,
@@ -3004,6 +3027,7 @@ void App::drawContextMenu(Renderer& r) {
     struct Item {
         int rid = 0;
         std::string label;
+        int icon = 0;
         bool danger = false;
     };
     std::vector<Item> items;
@@ -3021,20 +3045,23 @@ void App::drawContextMenu(Renderer& r) {
     if (contextMenuKind_ == 1 && playlistIndex >= 0) {
         const Playlist& pl = accountPlaylists_[playlistIndex];
         if (pl.liked) {
-            items.push_back({RID_CONTEXT_DELETE, "Убрать лайк", false});
+            items.push_back({RID_CONTEXT_DELETE, "Убрать лайк", ICON_MENU_DISLIKE, false});
         } else {
-            items.push_back({RID_CONTEXT_DELETE, "Удалить плейлист", true});
-            items.push_back({RID_CONTEXT_RENAME, "Переименовать", false});
+            items.push_back({RID_CONTEXT_DELETE, "Удалить плейлист", ICON_MENU_TRASH, true});
+            items.push_back({RID_CONTEXT_RENAME, "Переименовать", ICON_MENU_EDIT, false});
         }
         const std::string pinKey = playlistKey(pl);
-        items.push_back({RID_CONTEXT_PIN, isPlaylistPinned(pinKey) ? "Открепить" : "Закрепить", false});
+        items.push_back({RID_CONTEXT_PIN, isPlaylistPinned(pinKey) ? "Открепить" : "Закрепить",
+                         ICON_PIN, false});
     } else if (contextMenuKind_ == 2 && waveIndex >= 0) {
         const WavePreset& preset = wavePresets_[waveIndex];
-        items.push_back({RID_CONTEXT_DELETE, "Удалить волну", true});
-        items.push_back({RID_CONTEXT_RENAME, "Переименовать", false});
-        items.push_back({RID_CONTEXT_PIN, preset.pinned ? "Открепить" : "Закрепить", false});
+        items.push_back({RID_CONTEXT_DELETE, "Удалить волну", ICON_MENU_TRASH, true});
+        items.push_back({RID_CONTEXT_RENAME, "Переименовать", ICON_MENU_EDIT, false});
+        items.push_back({RID_CONTEXT_PIN, preset.pinned ? "Открепить" : "Закрепить", ICON_PIN,
+                         false});
     } else if (contextMenuKind_ == 3) {
-        items.push_back({RID_CONTEXT_PIN, likedPinned_ ? "Открепить" : "Закрепить", false});
+        items.push_back(
+            {RID_CONTEXT_PIN, likedPinned_ ? "Открепить" : "Закрепить", ICON_PIN, false});
     } else {
         return;
     }
@@ -3043,10 +3070,9 @@ void App::drawContextMenu(Renderer& r) {
     const float anim = easeOutCubic(clampf(contextMenuAnim_, 0.f, 1.f));
     if (anim <= 0.003f) return;
     const int layer = 7;
-    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.38f * anim));
     addRegion(RID_CONTEXT_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
-    const float mw = 252.f;
-    const float rowH = 44.f;
+    const float mw = 264.f;
+    const float rowH = 42.f;
     const float pad = 8.f;
     const float mh = static_cast<float>(items.size()) * rowH + pad * 2.f;
     float mx = clampf(contextMenuX_, 8.f, std::max(8.f, W - mw - 8.f));
@@ -3054,20 +3080,14 @@ void App::drawContextMenu(Renderer& r) {
     if (my + mh > H - 8.f) my = contextMenuY_ - mh;
     my = clampf(my, 8.f, std::max(8.f, H - mh - 8.f));
     if (contextMenuOpen_) my += (1.f - anim) * 8.f;
-    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.32f * anim),
-               rgba(0x000000, 0.32f * anim));
-    r.addShape(layer, Rect{mx, my, mw, mh}, 16.f, rgba(0x1a1a1c, 0.82f * anim),
-               rgba(0x121214, 0.80f * anim));
+    r.addShape(layer, Rect{mx + 2.f, my + 7.f, mw, mh}, 16.f, rgba(0x000000, 0.18f * anim),
+               rgba(0x000000, 0.18f * anim));
+    addGlassPanel(r, layer, Rect{mx, my, mw, mh}, 16.f, anim);
     addRegion(RID_CONTEXT_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const Item& item = items[i];
         const Rect row{mx + 6.f, my + pad + static_cast<float>(i) * rowH, mw - 12.f, rowH};
-        const float hov = hoverAmt(item.rid);
-        addHazySurface(r, layer, row, 8.f, hov, pressedId_ == item.rid ? 1.f : 0.f, anim);
-        const Col base = item.danger ? rgba(0xffb0a4) : rgba(0xf1edf0);
-        const Col col = mixc(base, rgba(0xffffff), hov);
-        r.addText(layer, row.x + 12.f, row.y + 13.f, item.label, 13.5f, col, 0, anim);
-        addRegion(item.rid, row, CUR_HAND);
+        drawMenuItem(r, layer, row, item.rid, item.icon, item.label, false, item.danger, anim);
     }
 }
 
@@ -3078,16 +3098,15 @@ void App::drawWaveRename(Renderer& r) {
     const float anim = easeOutCubic(clampf(waveRenameAnim_, 0.f, 1.f));
     if (anim <= 0.003f) return;
     const int layer = 7;
-    r.addBox(layer, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
+    r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.36f * anim));
     addRegion(RID_WAVE_RENAME_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     const float pw = std::min(440.f, W - 40.f);
     const float ph = 320.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (waveRenameClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f * anim),
-               rgba(0x000000, 0.32f * anim));
-    r.addShape(layer, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f * anim),
-               rgba(0x111114, 0.84f * anim));
+    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f * anim),
+               rgba(0x000000, 0.18f * anim));
+    addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f, anim);
     addRegion(RID_WAVE_RENAME_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
     const float bw = pw - 48.f;
@@ -3143,118 +3162,23 @@ void App::drawTrackMenu(Renderer& r) {
         selectedPlaylist_ < static_cast<int>(accountPlaylists_.size()) &&
         accountPlaylists_[selectedPlaylist_].kind > 0 &&
         !accountPlaylists_[selectedPlaylist_].liked;
-    r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
+    if (menuPage == 2) {
+        r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.36f * anim));
+    }
     addRegion(RID_TRACK_MENU_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     r.setGlobalAlpha(anim);
-    const float pw = std::min(440.f, W - 40.f);
-    const float ph = menuPage == 1 ? 600.f
-                     : menuPage == 2 ? 320.f
-                                     : (canRemoveFromPlaylist ? 421.f : 379.f);
-    const float px = (W - pw) * 0.5f;
-    const float py = (H - ph) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f),
-               rgba(0x000000, 0.32f));
-    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f),
-               rgba(0x111114, 0.84f));
-    addRegion(RID_TRACK_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
-    const float bx = px + 24.f;
-    const float bw = pw - 48.f;
 
-    auto actionRow = [&](float& yy, const std::string& label, const std::string& sub, int rid) {
-        const Rect row{bx, yy, bw, 46.f};
-        const float h = hoverAmt(rid);
-        addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
-        r.addText(7, bx + 12.f, yy + (sub.empty() ? 13.f : 7.f), label, 14.f,
-                  mixc(rgba(0xf1edf0), rgba(0xffffff), h));
-        if (!sub.empty()) r.addText(7, bx + 12.f, yy + 25.f, sub, 10.8f, rgba(0x8e8a87));
-        addRegion(rid, row, CUR_HAND);
-        yy += 49.f;
-    };
-
-    if (menuPage == 0) {
-        const Track& t = track(trackMenuIndex_);
-        r.addText(7, bx, py + 18.f, "ТРЕК", 10.5f, rgba(0x8e8a88));
-        r.addText(7, bx, py + 36.f, r.fitText(fullTitle(t), 17.f, bw), 17.f, rgba(0xffffff));
-        r.addText(7, bx, py + 62.f, r.fitText(t.artist, 12.f, bw), 12.f, rgba(0x989491));
-        float y = py + 94.f;
-        actionRow(y, "Добавить в плейлист", "В один из ваших плейлистов", RID_TRACK_MENU_ADD_PLAYLIST);
-        actionRow(y, "Моя волна по треку", "Новые рекомендации от этого трека", RID_TRACK_MENU_WAVE);
-        actionRow(y, isTrackPinned(t.yandexId) ? "Открепить" : "Закрепить",
-                  "Показывать в боковом меню", RID_TRACK_MENU_PIN);
-        const bool disliked = dislikedYandexIds_.count(t.yandexId) != 0;
-        actionRow(y, disliked ? "Убрать «не нравится»" : "Не нравится",
-                  "Реже показывать похожее в рекомендациях", RID_TRACK_MENU_DISLIKE);
-        if (canRemoveFromPlaylist) {
-            actionRow(y, "Удалить из плейлиста", "Убрать трек из этого плейлиста",
-                      RID_TRACK_MENU_REMOVE_PLAYLIST);
-        }
-        addHazySurface(r, 7, Rect{bx, y, bw, 32.f}, 16.f, 0.f, 0.f);
-        r.addText(7, bx + 14.f, y + 9.f, "Закрыть", 12.f, rgba(0xf1edf0));
-        addRegion(RID_TRACK_MENU_CLOSE, Rect{bx, y, bw, 32.f}, CUR_HAND);
-    } else if (menuPage == 1) {
-        const Track& t = track(trackMenuIndex_);
-        r.addText(7, bx, py + 18.f, "Добавить в плейлист", 18.f, rgba(0xffffff));
-        r.addText(7, bx, py + 46.f, r.fitText(fullTitle(t), 12.f, bw), 12.f, rgba(0x989491));
-        float y = py + 78.f;
-        {
-            const Rect row{bx, y, bw, 44.f};
-            const float h = hoverAmt(RID_TRACK_MENU_CREATE);
-            r.addShape(7, row, 11.f, rgba(0xffe500, 0.10f + 0.08f * h),
-                       rgba(0xffe500, 0.06f + 0.05f * h));
-            r.addText(7, bx + 12.f, y + 13.f, "+  Создать новый плейлист", 13.5f,
-                      rgba(0xffe500));
-            addRegion(RID_TRACK_MENU_CREATE, row, CUR_HAND);
-            y += 48.f;
-        }
-        int n = 0;
-        while (n < static_cast<int>(accountPlaylists_.size()) &&
-               !accountPlaylists_[n].liked) {
-            ++n;
-        }
-        const int maxScroll = std::max(0, n - 8);
-        trackMenuScroll_ = std::clamp(trackMenuScroll_, 0, maxScroll);
-        if (n == 0) {
-            r.addText(7, bx + 12.f, y + 14.f, "Плейлистов пока нет", 12.5f, rgba(0x8d8a88));
-        }
-        for (int i = trackMenuScroll_; i < n && i < trackMenuScroll_ + 8; ++i) {
-            const Playlist& pl = accountPlaylists_[i];
-            const Rect row{bx, y, bw, 44.f};
-            const int rid = RID_TRACK_MENU_PLAYLIST_BASE + i;
-            const float h = hoverAmt(rid);
-            addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
-            ensurePlaylistCover(i);
-            const Rect thumb{bx + 10.f, y + 6.f, 32.f, 32.f};
-            if (i < static_cast<int>(playlistCoverLoaded_.size()) && playlistCoverLoaded_[i] &&
-                r.hasCoverImage(kPlaylistCoverBase + i)) {
-                r.addImage(7, thumb, kPlaylistCoverBase + i, 9.f, 1.f, 1.f);
-            } else {
-                r.artCover(7, thumb, ART_BARS,
-                           Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
-                                   rgba(0x101024)},
-                           now_, 9.f, 1.f, 1.f, static_cast<float>(i) * 0.5f);
-            }
-            const int cnt = pl.tracks.empty() && pl.trackCount > 0
-                                ? pl.trackCount
-                                : static_cast<int>(pl.tracks.size());
-            const std::string cs = std::to_string(cnt);
-            const float countW = r.textWidth(cs, 11.f);
-            r.addText(7, bx + 52.f, y + 14.f,
-                      r.fitText(pl.title, 13.2f, std::max(80.f, bw - 52.f - countW - 24.f)), 13.2f,
-                      rgba(0xf1edf0));
-            r.addText(7, bx + bw - 12.f - countW, y + 14.f, cs, 11.f, rgba(0x858280));
-            addRegion(rid, row, CUR_HAND);
-            y += 45.f;
-        }
-        {
-            const Rect backRow{bx, py + ph - 52.f, bw, 40.f};
-            const float hb = hoverAmt(RID_TRACK_MENU_BACK);
-            addHazySurface(r, 7, backRow, 20.f, hb,
-                           pressedId_ == RID_TRACK_MENU_BACK ? 1.f : 0.f);
-            r.addText(7, bx + 14.f, py + ph - 38.f, "Назад", 12.5f,
-                      mixc(rgba(0xf1edf0), rgba(0xffffff), hb));
-            addRegion(RID_TRACK_MENU_BACK, backRow, CUR_HAND);
-        }
-    } else {
+    if (menuPage == 2) {
+        const float pw = std::min(440.f, W - 40.f);
+        const float ph = 320.f;
+        const float px = (W - pw) * 0.5f;
+        const float py = (H - ph) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
+        r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f),
+                   rgba(0x000000, 0.18f));
+        addGlassPanel(r, 7, Rect{px, py, pw, ph}, 22.f);
+        addRegion(RID_TRACK_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
+        const float bx = px + 24.f;
+        const float bw = pw - 48.f;
         r.addText(7, bx, py + 18.f, "Новый плейлист", 18.f, rgba(0xffffff));
         const Rect field{bx, py + 88.f, bw, 48.f};
         const float fh = hoverAmt(RID_TRACK_MENU_NAME);
@@ -3286,6 +3210,102 @@ void App::drawTrackMenu(Renderer& r) {
             drawCentered(r, 7, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0));
             addRegion(RID_TRACK_MENU_BACK, back, CUR_HAND);
         }
+        r.setGlobalAlpha(1.f);
+        return;
+    }
+
+    const float mw = std::min(304.f, W - 40.f);
+    const float pad = 8.f;
+    const float rowH = 42.f;
+    const float sepH = 13.f;
+    const Track& t = track(trackMenuIndex_);
+    const bool disliked = dislikedYandexIds_.count(t.yandexId) != 0;
+    const float mainCount = canRemoveFromPlaylist ? 5.f : 4.f;
+    const float mainH =
+        pad * 2.f + rowH * mainCount + sepH * (canRemoveFromPlaylist ? 2.f : 1.f);
+    const float mx = (W - mw) * 0.5f;
+    const float mainY = (H - mainH) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
+    r.addShape(7, Rect{mx + 2.f, mainY + 8.f, mw, mainH}, 16.f, rgba(0x000000, 0.18f),
+               rgba(0x000000, 0.18f));
+    addGlassPanel(r, 7, Rect{mx, mainY, mw, mainH}, 16.f);
+    addRegion(RID_TRACK_MENU_BLOCK, Rect{mx, mainY, mw, mainH}, CUR_ARROW);
+    float y = mainY + pad;
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_ADD_PLAYLIST,
+                 ICON_MENU_ADD_PLAYLIST, "Добавить в плейлист", true);
+    y += rowH;
+    r.addBox(7, Rect{mx + 14.f, y + 6.f, mw - 28.f, 1.f}, rgba(0xffffff, 0.07f));
+    y += sepH;
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_WAVE, ICON_MENU_WAVE,
+                 "Моя волна по треку");
+    y += rowH;
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_PIN, ICON_PIN,
+                 isTrackPinned(t.yandexId) ? "Открепить" : "Закрепить");
+    y += rowH;
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_DISLIKE,
+                 ICON_MENU_DISLIKE, disliked ? "Убрать «не нравится»" : "Не нравится");
+    y += rowH;
+    if (canRemoveFromPlaylist) {
+        r.addBox(7, Rect{mx + 14.f, y + 6.f, mw - 28.f, 1.f}, rgba(0xffffff, 0.07f));
+        y += sepH;
+        drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_REMOVE_PLAYLIST,
+                     ICON_MENU_TRASH, "Удалить из плейлиста", false, true);
+    }
+
+    const float subAnim = easeOutCubic(trackSubmenuAnim_);
+    if (trackMenuPage_ == 1 || trackSubmenuAnim_ > 0.004f) {
+        int ownCount = 0;
+        while (ownCount < static_cast<int>(accountPlaylists_.size()) &&
+               !accountPlaylists_[ownCount].liked) {
+            ++ownCount;
+        }
+        const int maxScroll = std::max(0, ownCount - 8);
+        trackMenuScroll_ = std::clamp(trackMenuScroll_, 0, maxScroll);
+        const int shownOwn = std::min(ownCount, 8);
+        const float sw = std::min(300.f, W - 40.f);
+        const float spad = 8.f;
+        const float srow = 42.f;
+        const float ssep = 13.f;
+        const float emptyH = ownCount == 0 ? 32.f : 0.f;
+        const float sh = spad * 2.f + srow * (2.f + static_cast<float>(shownOwn)) + ssep + emptyH;
+        bool onLeft = true;
+        float sx = mx - 8.f - sw;
+        if (sx < 8.f) {
+            sx = mx + mw + 8.f;
+            onLeft = false;
+        }
+        if (sx + sw > W - 8.f) {
+            sx = std::max(8.f, mx - 8.f - sw);
+            onLeft = true;
+        }
+        sx += (1.f - subAnim) * (onLeft ? 10.f : -10.f);
+        const float maxSy = std::max(8.f, H - sh - 8.f);
+        const float sy = std::clamp(mainY + pad, 8.f, maxSy);
+        const Rect subRect{sx, sy, sw, sh};
+        r.addShape(7, Rect{sx + 2.f, sy + 8.f, sw, sh}, 16.f,
+                   rgba(0x000000, 0.18f * subAnim), rgba(0x000000, 0.18f * subAnim));
+        addGlassPanel(r, 7, subRect, 16.f, subAnim);
+        addRegion(RID_TRACK_MENU_BLOCK, subRect, CUR_ARROW);
+        float syy = sy + spad;
+        drawMenuItem(r, 7, Rect{sx + 6.f, syy, sw - 12.f, srow}, RID_TRACK_MENU_CREATE,
+                     ICON_MENU_PLUS, "Создать плейлист", false, false, subAnim);
+        syy += srow;
+        r.addBox(7, Rect{sx + 14.f, syy + 6.f, sw - 28.f, 1.f}, rgba(0xffffff, 0.07f * subAnim));
+        syy += ssep;
+        drawMenuItem(r, 7, Rect{sx + 6.f, syy, sw - 12.f, srow}, RID_TRACK_MENU_ADD_LIKED,
+                     ICON_LIKED, "Мне нравится", false, false, subAnim);
+        syy += srow;
+        for (int i = 0; i < shownOwn; ++i) {
+            const int idx = trackMenuScroll_ + i;
+            if (idx < 0 || idx >= ownCount) break;
+            drawMenuItem(r, 7, Rect{sx + 6.f, syy, sw - 12.f, srow},
+                         RID_TRACK_MENU_PLAYLIST_BASE + idx, -1, accountPlaylists_[idx].title,
+                         false, false, subAnim);
+            syy += srow;
+        }
+        if (ownCount == 0) {
+            r.addText(7, sx + 44.f, syy + 9.f, "Плейлистов пока нет", 12.f,
+                      rgba(0x9a9692, subAnim));
+        }
     }
     r.setGlobalAlpha(1.f);
 }
@@ -3299,60 +3319,65 @@ void App::drawPlaylistMenu(Renderer& r) {
     const float W = static_cast<float>(width_);
     const float H = static_cast<float>(height_);
     const float anim = easeOutCubic(playlistMenuAnim_);
-    r.addBox(7, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.68f * anim));
+    const int layer = 7;
+    if (playlistMenuPage_ != 0) {
+        r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.36f * anim));
+    }
     addRegion(RID_PLAYLIST_MENU_CLOSE, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     r.setGlobalAlpha(anim);
+
+    if (playlistMenuPage_ == 0) {
+        const float mw = std::min(304.f, W - 40.f);
+        const float rowH = 42.f;
+        const float pad = 8.f;
+        const int count = pl.liked ? 1 : 2;
+        const float mh = pad * 2.f + rowH * static_cast<float>(count);
+        const float mx = (W - mw) * 0.5f;
+        const float my = (H - mh) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
+        r.addShape(layer, Rect{mx + 2.f, my + 8.f, mw, mh}, 16.f, rgba(0x000000, 0.18f),
+                   rgba(0x000000, 0.18f));
+        addGlassPanel(r, layer, Rect{mx, my, mw, mh}, 16.f);
+        addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{mx, my, mw, mh}, CUR_ARROW);
+        if (pl.liked) {
+            drawMenuItem(r, layer, Rect{mx + 6.f, my + pad, mw - 12.f, rowH},
+                         RID_PLAYLIST_MENU_DELETE, ICON_MENU_DISLIKE, "Убрать лайк");
+        } else {
+            drawMenuItem(r, layer, Rect{mx + 6.f, my + pad, mw - 12.f, rowH},
+                         RID_PLAYLIST_MENU_RENAME, ICON_MENU_EDIT, "Переименовать");
+            drawMenuItem(r, layer, Rect{mx + 6.f, my + pad + rowH, mw - 12.f, rowH},
+                         RID_PLAYLIST_MENU_DELETE, ICON_MENU_TRASH, "Удалить плейлист", false,
+                         true);
+        }
+        r.setGlobalAlpha(1.f);
+        return;
+    }
+
     const float pw = std::min(440.f, W - 40.f);
-    const float ph = playlistMenuPage_ == 0
-                         ? (pl.liked ? 171.f : 268.f)
-                         : (playlistMenuPage_ == 1 ? 320.f : 286.f);
+    const float ph = playlistMenuPage_ == 1 ? 320.f : 286.f;
     const float px = (W - pw) * 0.5f;
     const float py = (H - ph) * 0.5f + (playlistMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
-    r.addShape(7, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.32f),
-               rgba(0x000000, 0.32f));
-    r.addShape(7, Rect{px, py, pw, ph}, 22.f, rgba(0x1b1b1e, 0.86f),
-               rgba(0x111114, 0.84f));
+    r.addShape(layer, Rect{px + 2.f, py + 8.f, pw, ph}, 22.f, rgba(0x000000, 0.18f),
+               rgba(0x000000, 0.18f));
+    addGlassPanel(r, layer, Rect{px, py, pw, ph}, 22.f);
     addRegion(RID_PLAYLIST_MENU_BLOCK, Rect{px, py, pw, ph}, CUR_ARROW);
     const float bx = px + 24.f;
     const float bw = pw - 48.f;
 
-    if (playlistMenuPage_ == 0) {
-        r.addText(7, bx, py + 18.f, "ПЛЕЙЛИСТ", 10.5f, rgba(0x8e8a88));
-        r.addText(7, bx, py + 36.f, r.fitText(pl.title, 17.f, bw), 17.f, rgba(0xffffff));
-        float y = py + 78.f;
-        auto actionRow = [&](const std::string& label, int rid) {
-            const Rect row{bx, y, bw, 46.f};
-            const float h = hoverAmt(rid);
-            addHazySurface(r, 7, row, 9.f, h, pressedId_ == rid ? 1.f : 0.f);
-            r.addText(7, bx + 12.f, y + 14.f, label, 14.f,
-                      mixc(rgba(0xf1edf0), rgba(0xffffff), h));
-            addRegion(rid, row, CUR_HAND);
-            y += 49.f;
-        };
-        if (pl.liked) {
-            actionRow("Убрать лайк", RID_PLAYLIST_MENU_DELETE);
-        } else {
-            actionRow("Переименовать", RID_PLAYLIST_MENU_RENAME);
-            actionRow("Удалить плейлист", RID_PLAYLIST_MENU_DELETE);
-        }
-        addHazySurface(r, 7, Rect{bx, y, bw, 32.f}, 16.f, 0.f, 0.f);
-        r.addText(7, bx + 14.f, y + 9.f, "Закрыть", 12.f, rgba(0xf1edf0));
-        addRegion(RID_PLAYLIST_MENU_CLOSE, Rect{bx, y, bw, 32.f}, CUR_HAND);
-    } else if (playlistMenuPage_ == 1) {
-        r.addText(7, bx, py + 18.f, "Переименовать плейлист", 18.f, rgba(0xffffff));
-        r.addText(7, bx, py + 46.f, r.fitText(pl.title, 12.f, bw), 12.f, rgba(0x989491));
+    if (playlistMenuPage_ == 1) {
+        r.addText(layer, bx, py + 18.f, "Переименовать плейлист", 18.f, rgba(0xffffff));
+        r.addText(layer, bx, py + 46.f, r.fitText(pl.title, 12.f, bw), 12.f, rgba(0x989491));
         const Rect field{bx, py + 88.f, bw, 48.f};
         const float fh = hoverAmt(RID_PLAYLIST_MENU_NAME);
-        r.addShape(7, field, 12.f, rgba(0x111114), rgba(0x0d0d10), 1.3f,
+        r.addShape(layer, field, 12.f, rgba(0x111114), rgba(0x0d0d10), 1.3f,
                    mixc(rgba(0x4a4a4e), rgba(0xffe500), fh));
         const bool empty = playlistRename_.empty();
-        r.addText(7, bx + 14.f, py + 102.f,
+        r.addText(layer, bx + 14.f, py + 102.f,
                   empty ? "Название плейлиста" : r.fitText(playlistRename_, 14.f, bw - 44.f), 14.f,
                   empty ? rgba(0x7f7b79) : rgba(0xf2eff0));
         if (std::fmod(now_, 1.1) < 0.55) {
             const std::string shown = r.fitText(playlistRename_, 14.f, bw - 44.f);
             const float cx = bx + 14.f + r.textWidth(shown, 14.f) + 2.f;
-            r.addBox(7, Rect{cx, py + 101.f, 1.5f, 20.f}, rgba(0xffe500));
+            r.addBox(layer, Rect{cx, py + 101.f, 1.5f, 20.f}, rgba(0xffe500));
         }
         addRegion(RID_PLAYLIST_MENU_NAME, field, CUR_IBEAM);
         const float bw2 = (bw - 10.f) * 0.5f;
@@ -3360,15 +3385,15 @@ void App::drawPlaylistMenu(Renderer& r) {
         const Rect back{bx + bw2 + 10.f, py + 206.f, bw2, 44.f};
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_SUBMIT);
-            r.addShape(7, save, 22.f, mixc(rgba(0xffef2b), rgba(0xffff6a), h),
+            r.addShape(layer, save, 22.f, mixc(rgba(0xffef2b), rgba(0xffff6a), h),
                        mixc(rgba(0xf4d600), rgba(0xffe73e), h));
-            drawCentered(r, 7, save.cx(), save.cy(), "Сохранить", 13.5f, rgba(0x0b0b0c));
+            drawCentered(r, layer, save.cx(), save.cy(), "Сохранить", 13.5f, rgba(0x0b0b0c));
             addRegion(RID_PLAYLIST_MENU_SUBMIT, save, CUR_HAND);
         }
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_BACK);
-            addHazySurface(r, 7, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
-            drawCentered(r, 7, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0));
+            addHazySurface(r, layer, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
+            drawCentered(r, layer, back.cx(), back.cy(), "Назад", 13.5f, rgba(0xf1edf0));
             addRegion(RID_PLAYLIST_MENU_BACK, back, CUR_HAND);
         }
     } else {
@@ -3377,24 +3402,24 @@ void App::drawPlaylistMenu(Renderer& r) {
         const std::string note =
             pl.liked ? "Плейлист останется в Яндекс Музыке, но исчезнет из коллекции."
                      : "Трек и плейлист будут удалены из Яндекс Музыки.";
-        r.addText(7, bx, py + 20.f, header, 19.f, rgba(0xffffff));
-        r.addText(7, bx, py + 58.f, "Плейлист", 11.5f, rgba(0x9d9997));
-        r.addText(7, bx, py + 78.f, r.fitText(pl.title, 16.f, bw), 16.f, rgba(0xf2eff0));
-        r.addText(7, bx, py + 112.f, r.fitText(note, 12.f, bw), 12.f, rgba(0x9d9997));
+        r.addText(layer, bx, py + 20.f, header, 19.f, rgba(0xffffff));
+        r.addText(layer, bx, py + 58.f, "Плейлист", 11.5f, rgba(0x9d9997));
+        r.addText(layer, bx, py + 78.f, r.fitText(pl.title, 16.f, bw), 16.f, rgba(0xf2eff0));
+        r.addText(layer, bx, py + 112.f, r.fitText(note, 12.f, bw), 12.f, rgba(0x9d9997));
         const float bw2 = (bw - 10.f) * 0.5f;
         const Rect del{bx, py + 206.f, bw2, 44.f};
         const Rect back{bx + bw2 + 10.f, py + 206.f, bw2, 44.f};
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_CONFIRM);
-            r.addShape(7, del, 22.f, rgba(0xff9d8e, 0.14f + 0.08f * h),
+            r.addShape(layer, del, 22.f, rgba(0xff9d8e, 0.14f + 0.08f * h),
                        rgba(0xff9d8e, 0.14f + 0.08f * h));
-            drawCentered(r, 7, del.cx(), del.cy(), action, 13.5f, rgba(0xffb4a8));
+            drawCentered(r, layer, del.cx(), del.cy(), action, 13.5f, rgba(0xffb4a8));
             addRegion(RID_PLAYLIST_MENU_CONFIRM, del, CUR_HAND);
         }
         {
             const float h = hoverAmt(RID_PLAYLIST_MENU_BACK);
-            addHazySurface(r, 7, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
-            drawCentered(r, 7, back.cx(), back.cy(), "Отмена", 13.5f, rgba(0xf1edf0));
+            addHazySurface(r, layer, back, 22.f, h, pressedId_ == RID_PLAYLIST_MENU_BACK);
+            drawCentered(r, layer, back.cx(), back.cy(), "Отмена", 13.5f, rgba(0xf1edf0));
             addRegion(RID_PLAYLIST_MENU_BACK, back, CUR_HAND);
         }
     }
@@ -3407,6 +3432,8 @@ void App::draw(Renderer& r) {
     height_ = r.height();
     updateHover();
     regions_.clear();
+    volumeButtonRect_ = Rect{};
+    volumePopoverRect_ = Rect{};
     r.begin(now_);
     drawSidebarBg(r);
     switch (screen_) {

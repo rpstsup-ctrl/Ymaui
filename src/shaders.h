@@ -756,3 +756,72 @@ float4 main(In i) : SV_TARGET {
     return float4(col * a, a);
 }
 )HLSL";
+
+// Backdrop blur: two separable 9-tap gaussian passes over a snapshot of the
+// frame. uP0.xy is the per-pass step in pixels.
+static const char* kBackdropBlurPS = R"HLSL(
+cbuffer ArtCB : register(b0) {
+    float4 uRect;
+    float4 uP0;
+    float4 uP1;
+    float4 uP2;
+    float4 uPal0;
+    float4 uPal1;
+    float4 uPal2;
+    float4 uPal3;
+    float4 uView;
+};
+Texture2D<float4> srcTex : register(t0);
+SamplerState sampLin : register(s0);
+struct In {
+    float4 pos : SV_POSITION;
+    float2 local : TEXCOORD0;
+};
+float4 main(In i) : SV_TARGET {
+    float2 uv = i.local / uView.xy;
+    float2 d = uP0.xy / uView.xy;
+    float4 c = srcTex.Sample(sampLin, uv) * 0.2270270270;
+    c += (srcTex.Sample(sampLin, uv + d * 1.3846153846) +
+          srcTex.Sample(sampLin, uv - d * 1.3846153846)) * 0.3162162162;
+    c += (srcTex.Sample(sampLin, uv + d * 3.2307692308) +
+          srcTex.Sample(sampLin, uv - d * 3.2307692308)) * 0.0702702703;
+    return float4(c.rgb, 1.0);
+}
+)HLSL";
+
+// Composite the blurred snapshot through a rounded mask, with the slight
+// saturation lift Yandex Music applies to its frosted backdrop.
+static const char* kBackdropTintPS = R"HLSL(
+cbuffer ArtCB : register(b0) {
+    float4 uRect;
+    float4 uP0;
+    float4 uP1;
+    float4 uP2;
+    float4 uPal0;
+    float4 uPal1;
+    float4 uPal2;
+    float4 uPal3;
+    float4 uView;
+};
+Texture2D<float4> srcTex : register(t0);
+SamplerState sampLin : register(s0);
+struct In {
+    float4 pos : SV_POSITION;
+    float2 local : TEXCOORD0;
+};
+float4 main(In i) : SV_TARGET {
+    float2 R = uRect.zw;
+    float alpha = uP0.x;
+    float radius = uP0.y;
+    float2 d = abs(i.local - R * 0.5) - (R * 0.5 - radius);
+    float dist = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - radius;
+    if (dist > 0.75) return float4(0.0, 0.0, 0.0, 0.0);
+    float aa = saturate(0.75 - dist);
+    float2 uv = (uRect.xy + i.local) / uView.xy;
+    float4 c = srcTex.Sample(sampLin, uv);
+    float l = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+    c.rgb = lerp(float3(l, l, l), c.rgb, 1.65);
+    float a = aa * alpha;
+    return float4(c.rgb * a, a);
+}
+)HLSL";

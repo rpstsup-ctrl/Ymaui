@@ -92,6 +92,13 @@ private:
         ICON_PIN,
         ICON_REPEAT,
         ICON_CHEVRON_DOWN,
+        ICON_MENU_ADD_PLAYLIST,
+        ICON_MENU_WAVE,
+        ICON_MENU_DISLIKE,
+        ICON_MENU_TRASH,
+        ICON_MENU_EDIT,
+        ICON_MENU_PLUS,
+        ICON_MENU_CHEVRON_RIGHT,
         ICON_LAST
     };
     static constexpr int kLikedCoverSlot = 3800;
@@ -199,6 +206,9 @@ private:
     void drawGeneralSettings(Renderer& r);
     void drawTrackMenu(Renderer& r);
     void drawPlaylistMenu(Renderer& r);
+    void drawMenuItem(Renderer& r, int layer, Rect row, int rid, int iconSlot,
+                      const std::string& label, bool chevron = false, bool danger = false,
+                      float alpha = 1.f);
     void drawWaveSearch(Renderer& r);
     void openTrackMenu(int index);
     void requestAddToPlaylist(int trackIndex, int playlistIndex);
@@ -496,6 +506,7 @@ private:
     bool newPlaylistOpen_ = false;
     int trackMenuScroll_ = 0;
     float trackMenuAnim_ = 0.f;
+    float trackSubmenuAnim_ = 0.f;
     bool trackMenuClosing_ = false;
     int playlistMenuIndex_ = -1;
     int playlistMenuPage_ = -1;

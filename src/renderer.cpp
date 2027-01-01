@@ -133,6 +133,8 @@ bool Renderer::createPipelines() {
     if (!makePixelShader(cover.c_str(), "main", &psCover_)) return false;
     if (!makePixelShader(image.c_str(), "main", &psImage_)) return false;
     if (!makePixelShader(fill.c_str(), "main", &psFill_)) return false;
+    if (!makePixelShader(kBackdropBlurPS, "main", &psBlur_)) return false;
+    if (!makePixelShader(kBackdropTintPS, "main", &psBackdrop_)) return false;
     return true;
 }
 
@@ -233,14 +235,61 @@ bool Renderer::createTargets() {
     ID3D11Texture2D* back = nullptr;
     HRESULT hr = swap_->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back));
     if (FAILED(hr) || !back) return false;
+    D3D11_TEXTURE2D_DESC backDesc{};
+    back->GetDesc(&backDesc);
     hr = device_->CreateRenderTargetView(back, nullptr, &rtv_);
     back->Release();
-    return SUCCEEDED(hr);
+    if (FAILED(hr)) return false;
+    backdropOk_ = false;
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = backDesc.Width;
+    desc.Height = backDesc.Height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = backDesc.Format;
+    desc.SampleDesc = backDesc.SampleDesc;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    ID3D11Texture2D* textures[2] = {nullptr, nullptr};
+    ID3D11RenderTargetView* rtvs[2] = {nullptr, nullptr};
+    ID3D11ShaderResourceView* srvs[2] = {nullptr, nullptr};
+    bool ok = true;
+    for (int i = 0; i < 2 && ok; ++i) {
+        ok = SUCCEEDED(device_->CreateTexture2D(&desc, nullptr, &textures[i])) &&
+             SUCCEEDED(device_->CreateRenderTargetView(textures[i], nullptr, &rtvs[i])) &&
+             SUCCEEDED(device_->CreateShaderResourceView(textures[i], nullptr, &srvs[i]));
+    }
+    if (ok) {
+        backdropTexA_ = textures[0];
+        backdropTexB_ = textures[1];
+        backdropRtvA_ = rtvs[0];
+        backdropRtvB_ = rtvs[1];
+        backdropSrvA_ = srvs[0];
+        backdropSrvB_ = srvs[1];
+        backdropOk_ = true;
+    } else {
+        for (int i = 0; i < 2; ++i) {
+            if (srvs[i]) srvs[i]->Release();
+            if (rtvs[i]) rtvs[i]->Release();
+            if (textures[i]) textures[i]->Release();
+        }
+    }
+    return true;
 }
 
 void Renderer::releaseTargets() {
-    if (rtv_) rtv_->Release();
-    rtv_ = nullptr;
+    auto rel = [](auto*& p) {
+        if (p) p->Release();
+        p = nullptr;
+    };
+    rel(rtv_);
+    rel(backdropSrvA_);
+    rel(backdropSrvB_);
+    rel(backdropRtvA_);
+    rel(backdropRtvB_);
+    rel(backdropTexA_);
+    rel(backdropTexB_);
+    backdropOk_ = false;
 }
 
 bool Renderer::init(HWND hwnd, int width, int height, const std::string& assetDir) {
@@ -354,6 +403,7 @@ void Renderer::releaseResources() {
         context_->ClearState();
         context_->Flush();
     }
+    releaseTargets();
     atlas_.release();
     artAtlas_.release();
     auto rel = [](auto*& p) {
@@ -373,6 +423,8 @@ void Renderer::releaseResources() {
     rel(raster_);
     rel(blendPremul_);
     rel(psImage_);
+    rel(psBlur_);
+    rel(psBackdrop_);
     rel(psFill_);
     rel(psCover_);
     rel(psTitle_);
@@ -387,7 +439,6 @@ void Renderer::releaseResources() {
     for (auto*& s : coverSrv_) rel(s);
     coverLru_.clear();
     evictedCoverSlots_.clear();
-    rel(rtv_);
     rel(swap_);
     rel(context_);
     rel(device_);
@@ -400,6 +451,7 @@ void Renderer::releaseResources() {
         layer.glyphs.clear();
         layer.arts.clear();
     }
+    for (auto& reqs : backdropReqs_) reqs.clear();
     shapeBatch_.clear();
     glyphBatch_.clear();
     for (bool& on : layerClipOn_) on = false;
@@ -414,6 +466,7 @@ void Renderer::begin(double time) {
         layer.glyphs.clear();
         layer.arts.clear();
     }
+    for (auto& reqs : backdropReqs_) reqs.clear();
 }
 
 void Renderer::setGlobalAlpha(float alpha) {
@@ -852,6 +905,13 @@ void Renderer::addIcon(int layer, Rect rect, int slot, Col tint, float alpha) {
     layers_[layer].arts.push_back(a);
 }
 
+void Renderer::addBackdropBlur(int layer, Rect rect, float radius, float alpha) {
+    if (layer < 0 || layer >= kLayers) return;
+    alpha *= globalAlpha_;
+    if (alpha <= 0.001f || rect.w <= 0.f || rect.h <= 0.f) return;
+    backdropReqs_[layer].push_back({rect, radius, alpha});
+}
+
 void Renderer::drawArt(const ArtDraw& a) {
     ArtCB cb{};
     cb.rect[0] = a.rect.x;
@@ -910,6 +970,96 @@ void Renderer::drawArt(const ArtDraw& a) {
     ID3D11ShaderResourceView* views[3] = {artAtlas_.srv, titleSrv_ ? titleSrv_ : dummySrv_, img};
     context_->PSSetShaderResources(0, 3, views);
     context_->Draw(4, 0);
+}
+
+void Renderer::applyBackdrop(int layer) {
+    auto& requests = backdropReqs_[layer];
+    if (requests.empty()) return;
+    if (!backdropOk_ || !psBlur_ || !psBackdrop_) {
+        requests.clear();
+        return;
+    }
+    ID3D11Texture2D* back = nullptr;
+    HRESULT hr = swap_->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back));
+    if (FAILED(hr) || !back) {
+        requests.clear();
+        return;
+    }
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    ID3D11ShaderResourceView* nulls[3] = {nullptr, nullptr, nullptr};
+    context_->PSSetShaderResources(0, 3, nulls);
+    context_->CopyResource(backdropTexA_, back);
+    back->Release();
+
+    D3D11_VIEWPORT vp{};
+    vp.Width = static_cast<float>(width_);
+    vp.Height = static_cast<float>(height_);
+    vp.MaxDepth = 1.f;
+    context_->RSSetViewports(1, &vp);
+    context_->RSSetState(raster_);
+    context_->OMSetBlendState(blendPremul_, nullptr, 0xffffffff);
+    context_->PSSetSamplers(0, 1, &sampler_);
+    context_->IASetInputLayout(nullptr);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    context_->VSSetShader(vsArt_, nullptr, 0);
+    context_->VSSetConstantBuffers(0, 1, &artCB_);
+    context_->PSSetConstantBuffers(0, 1, &artCB_);
+
+    auto drawPass = [&](ID3D11RenderTargetView* target, ID3D11ShaderResourceView* source,
+                        float dx, float dy) {
+        ID3D11ShaderResourceView* nullView = nullptr;
+        context_->PSSetShaderResources(0, 1, &nullView);
+        context_->OMSetRenderTargets(1, &target, nullptr);
+        ArtCB cb{};
+        cb.rect[2] = static_cast<float>(width_);
+        cb.rect[3] = static_cast<float>(height_);
+        cb.p0[0] = dx;
+        cb.p0[1] = dy;
+        cb.view[0] = static_cast<float>(width_);
+        cb.view[1] = static_cast<float>(height_);
+        cb.view[2] = 1.f;
+        cb.view[3] = 1.f;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(artCB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+        std::memcpy(mapped.pData, &cb, sizeof(cb));
+        context_->Unmap(artCB_, 0);
+        context_->PSSetShader(psBlur_, nullptr, 0);
+        context_->PSSetShaderResources(0, 1, &source);
+        context_->Draw(4, 0);
+    };
+    const float step = std::max(3.f, static_cast<float>(height_) / 160.f);
+    // shortcut: any layer with backdrop requests blurs the whole frame; crop to
+    // the request bounds if the persistent wave-control blur ever costs too much.
+    drawPass(backdropRtvB_, backdropSrvA_, step, 0.f);
+    drawPass(backdropRtvA_, backdropSrvB_, 0.f, step);
+
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    ID3D11ShaderResourceView* nullView = nullptr;
+    context_->PSSetShaderResources(0, 1, &nullView);
+    ID3D11RenderTargetView* target = rtv_;
+    context_->OMSetRenderTargets(1, &target, nullptr);
+    context_->PSSetShader(psBackdrop_, nullptr, 0);
+    for (const auto& req : requests) {
+        ArtCB cb{};
+        cb.rect[0] = req.rect.x;
+        cb.rect[1] = req.rect.y;
+        cb.rect[2] = req.rect.w;
+        cb.rect[3] = req.rect.h;
+        cb.p0[0] = req.alpha;
+        cb.p0[1] = req.radius;
+        cb.view[0] = static_cast<float>(width_);
+        cb.view[1] = static_cast<float>(height_);
+        cb.view[2] = 1.f;
+        cb.view[3] = 1.f;
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context_->Map(artCB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) continue;
+        std::memcpy(mapped.pData, &cb, sizeof(cb));
+        context_->Unmap(artCB_, 0);
+        context_->PSSetShaderResources(0, 1, &backdropSrvA_);
+        context_->Draw(4, 0);
+    }
+    context_->PSSetShaderResources(0, 1, &nullView);
+    requests.clear();
 }
 
 bool Renderer::ensureDynamic(ID3D11Buffer** buffer, size_t& capacityBytes, size_t neededBytes) {
@@ -1099,6 +1249,7 @@ bool Renderer::end() {
     UINT strideS = sizeof(ShapeVertex), offsetS = 0;
     UINT strideG = sizeof(GlyphVertex), offsetG = 0;
     for (int l = 0; l < kLayers; ++l) {
+        if (!backdropReqs_[l].empty()) applyBackdrop(l);
         if (layerClipOn_[l]) {
             D3D11_RECT sc;
             sc.left = std::clamp(static_cast<int>(std::floor(layerClip_[l].x)), 0, width_);
