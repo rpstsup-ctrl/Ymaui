@@ -2241,6 +2241,9 @@ void App::drawLikedMenu(Renderer& r) {
     const float itemH = 42.f;
     const float pad = 8.f;
     const float mh = itemH * 3.f + pad * 2.f;
+    // The pinned sidebar rows clip layer 4, so keep this menu on layer 5
+    // (the expanded player's layer, which never shares a frame with it).
+    const int layer = 5;
     const float mx = clampf(likedMoreRect_.cx() - mw * 0.5f, sidebarW() + 12.f,
                             static_cast<float>(width_) - mw - 12.f);
     float my = likedMoreRect_.bottom() + 8.f;
@@ -2248,7 +2251,7 @@ void App::drawLikedMenu(Renderer& r) {
     if (my < 8.f) my = 8.f;
     my += (1.f - t) * 6.f;
     const Rect menu{mx, my, mw, mh};
-    addGlassPanel(r, 4, menu, 16.f, t);
+    addGlassPanel(r, layer, menu, 16.f, t);
     addRegion(0, menu, CUR_ARROW);
     const char* labels[3] = {"Слушать с начала", "Перемешать плейлист", "Скачать список"};
     const int ids[3] = {RID_MENU_RESTART, RID_MENU_SHUFFLE, RID_MENU_DOWNLOAD};
@@ -2256,7 +2259,7 @@ void App::drawLikedMenu(Renderer& r) {
     for (int i = 0; i < 3; ++i) {
         const Rect ir{menu.x + pad, menu.y + pad + static_cast<float>(i) * itemH, menu.w - pad * 2.f,
                       itemH};
-        drawMenuItem(r, 4, ir, ids[i], icons[i], labels[i], false, false, t);
+        drawMenuItem(r, layer, ir, ids[i], icons[i], labels[i], false, false, t);
     }
 }
 
