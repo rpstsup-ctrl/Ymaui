@@ -2,73 +2,49 @@
 
 # Changelog
 
-## 0.5.0 — Yandex Music-like styling, blur, and "Liked" filters
+## 0.5.0: new interface, background blur, and Liked filters
 
 ### Added
 
-- **Yandex Music-like styling.** A dark interface with a yellow accent: rounded buttons
-  and player controls, icons in menu items, and a nested playlist picker with covers in
-  "Add to playlist". Menus, popovers, and dialogs are glassy with true Gaussian background
-  blur; the glass panels and toast no longer cast shadows, and the glass tint is even.
-- **"Liked" filters.** Above the liked-tracks list: "Всё", "Бодрое", "Электроника", "Рэп и
+- **Interface.** A dark theme with a yellow accent, rounded buttons and player controls,
+  and icons in menu items. Menus, popovers, and dialogs are translucent, with background
+  blur and no shadow. The backgrounds of "Liked", playlists, Collection, and Settings are
+  flat; Settings have no blur, and their selected states are neutral, without yellow. The
+  "Add to playlist" menu shows each playlist's cover and title.
+- **Liked filters.** Above the liked-tracks list: "Всё", "Бодрое", "Электроника", "Рэп и
   хип-хоп", "Весёлое", "Танцевальная", "Поп", "Грустное". Their names and track lists come
-  from Yandex's server (`POST /filters/tracks`). "Всё" plus up to seven categories with at
-  least eight tracks each are shown. The filter narrows the list, search, Listen, shuffle,
-  and download actions; the selected chip is kept when the library refreshes and is outlined
-  in yellow.
-- **Mini player:** the seek hit area is increased to 22 px, the bar with its knob is more
-  noticeable, and the remaining time is always shown on the right.
-- **Track menu:** added "Repeat track". The order is "Add to playlist", "Pin"/"Unpin",
-  "My Wave by track", "Repeat track", "Dislike", and, on your own playlist, "Remove from
-  playlist".
-- **Smooth track removal from a playlist.** The row disappears immediately without waiting
-  for the server: it fades out while the rows below slide up. If the server rejects the
-  removal, the list is reloaded from the server.
-- **Settings and backgrounds.** Wave and general settings no longer use blur and have a
-  flat dark background; selected options, toggles, the brightness slider, and the active
-  sidebar item are neutral without yellow. The backgrounds of "Liked", playlists,
-  Collection, and Settings are flat.
+  from Yandex's API (`POST /filters/tracks`). "Всё" plus up to seven categories with at
+  least eight tracks each are shown. The filter applies to the list, search, Listen,
+  shuffle, and download actions; the selected category is kept when the library refreshes.
+- **Mini player.** The seek hit area is increased to 22 px, the bar is more visible, and
+  the remaining time is shown on the right.
+- **Track menu.** Added "Repeat track" and updated the item order.
+- **Removing a track from a playlist.** The row disappears immediately: it fades out while
+  the rows below slide up. On error, the list is reloaded from the server.
 
 ### Changed
 
-- **Menus and anchoring.** Row menus open to the left of the "…" button at the row level,
-  menus on My Wave open near the click, and the "…" menu in a playlist header opens below its
-  button instead of in the center of the window.
-- **Expanded player.** The volume button and its popover are removed; volume remains in the
-  My Wave controls. The toast is centered across the whole window instead of in the area to
-  the right of the sidebar. Clicking a track in a list no longer opens the expanded player
-  automatically — only the cover does; a double-click on a playlist tile no longer plays a
+- **Menus.** Row menus open to the left of the "…" button at the row level, menus on My
+  Wave open near the click, and the "…" menu in a playlist header opens below its button.
+- **Expanded player.** The volume button is removed; volume remains in the My Wave
+  controls. The toast is centered across the window. Clicking a track in a list no longer
+  opens the player automatically; a double-click on a playlist tile no longer plays a
   track from the list that was just opened.
-- **Blur.** The filter was rewritten as a dense Gaussian at quarter resolution with a 4×4
-  downsample and two-stage upscale, removing the square grid and "ghosting". The blur
-  buffers were reduced from about 10.4 MB to 1.9 MB for a 1440×900 window; the backbuffer is
-  sampled directly through an SRV without a full-size frame copy.
-- **Pinned rows** stay visible until the sliding expanded-player panel covers them. The
-  pinned list moved to a separate layer so its clipping no longer affects the player or the
-  "Liked" menu.
+- **Background blur.** The new filter removed the grid and "ghosting". The blur buffers
+  occupy about 1.9 MB instead of 10.4 MB for a 1440×900 window.
+- **Pinned rows** stay visible until the sliding player covers them.
 - Version `0.5.0` in the title bar, tray, settings, and exe properties.
 
 ### Fixed
 
-- The "Liked" menu shows "Play from the start", "Shuffle playlist", and "Download list"
-  again; the pinned-row layer clip had covered them.
-- Pinned icons no longer disappear before the player opens; the player background fills the
-  whole window again.
-- The "…" menu in a playlist header opens below the button and flips above it when there is
-  not enough space below.
-- Track removal from a playlist no longer waits for the network; on error the list returns
-  to the server state.
-- The toast in the expanded player is centered in the window; the menu and toast no longer
-  have a shadow or a lighter top strip.
-- A double-click guard was added after opening a list from Collection, and clicking a track
-  no longer opens the expanded player.
-
-### Documentation
-
-- README, CHANGELOG, and SECURITY were updated to 0.5.0; the README screenshots were
-  replaced with the current main and additional set.
-- `LICENSE` contains the canonical MIT text; third-party materials remain in
-  `THIRD_PARTY_NOTICES`, and GitHub detects the license as MIT again.
+- The "Liked" menu shows "Play from the start", "Shuffle playlist", and "Download list".
+- Pinned icons no longer disappear before the player opens; the player background fills
+  the whole window.
+- The playlist "…" menu opens below the button and flips above it when there is not enough
+  space below.
+- Removing a track from a playlist no longer waits for the network; on error the list
+  returns to the server state.
+- The toast in the expanded player is centered; the menu and toast no longer have a shadow.
 
 ## 0.4.0 — liked playlists from other owners and the expanded player
 

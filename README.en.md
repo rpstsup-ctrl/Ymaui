@@ -20,15 +20,10 @@ Repository: [rpstsup-ctrl/Ymaui](https://github.com/rpstsup-ctrl/Ymaui)
 
 ## Resource usage
 
-Measurements for 0.4.0 were taken at idle.
-
 | | Ymaui 0.4.0 | Yandex Music |
 |---|---:|---:|
 | Memory | ~32 MB | ~704 MB |
 | CPU | ~0.6% | ~2.8% |
-
-In 0.5.0, the background blur buffers were reduced from about 10.4 MB to 1.9 MB for a
-1440×900 window, lowering video memory usage.
 
 ## Installation
 
@@ -102,11 +97,10 @@ with Microsoft; the certificate is not included in the repository.
 
 ## Features
 
-- **Yandex Music-like styling:** a dark interface with a yellow accent; glass menus,
-  popovers, and dialogs with true Gaussian background blur, icons in menu items, and no
-  drop shadows; rounded buttons and player controls. The backgrounds of "Liked",
-  playlists, Collection, and Settings are flat; Settings have no blur, and their selected
-  states are neutral, without yellow.
+- **Interface:** a dark theme with a yellow accent, rounded buttons and player controls,
+  and icons in menu items. Menus, popovers, and dialogs are translucent, with background
+  blur and no shadow. The backgrounds of "Liked", playlists, Collection, and Settings are
+  flat; selected states in Settings are neutral, without yellow.
 - **Yandex Music account sign-in:** sign-in with a code in the browser (the code can be
   copied with the button next to it or with `Ctrl+C`), pasting an OAuth token,
   importing the login of the installed app, or the `YANDEX_MUSIC_TOKEN` environment
@@ -193,7 +187,7 @@ with Microsoft; the certificate is not included in the repository.
   they dissolve in place instead of sliding down); pinned rows appear and disappear
   smoothly, the volume panel appears and disappears smoothly, and deleted wave and
   playlist cards shrink and dissolve; removing a track from your playlist immediately
-  removes the row — it fades out smoothly while the rows below slide up (on error the list
+  removes the row: it fades out smoothly while the rows below slide up (on error the list
   is reloaded from the server). Returning from
   "Collection" to "My Wave" comes with a smooth screen reveal, and clearing the search
   with the × fades out the text, the ×, and the results. The sign-in window appears
@@ -225,7 +219,7 @@ with Microsoft; the certificate is not included in the repository.
   Clicking the cover on My Wave or in the mini player opens the expanded player; clicking
   a track in a list no longer opens it. The expanded player has a cover-derived background,
   the cover, title and artist, elapsed and total time under the progress bar, seeking,
-  repeat, like, the track menu, and track switching; it has no volume button — volume is
+  repeat, like, the track menu, and track switching. It has no volume button; volume is
   still available in the My Wave controls. It opens and closes smoothly; when the track
   changes, the cover uses the reveal animation or a crossfade and the background color
   transitions smoothly. Toast notifications in the expanded player are centered across the
