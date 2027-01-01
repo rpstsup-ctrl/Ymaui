@@ -148,7 +148,9 @@ private:
     ID3D11PixelShader* psCover_ = nullptr;
     ID3D11PixelShader* psImage_ = nullptr;
     ID3D11PixelShader* psFill_ = nullptr;
+    ID3D11PixelShader* psBlurDown_ = nullptr;
     ID3D11PixelShader* psBlur_ = nullptr;
+    ID3D11PixelShader* psBackdropUp_ = nullptr;
     ID3D11PixelShader* psBackdrop_ = nullptr;
     ID3D11InputLayout* layoutShape_ = nullptr;
     ID3D11InputLayout* layoutGlyph_ = nullptr;
@@ -163,13 +165,24 @@ private:
     ID3D11ShaderResourceView* titleSrv_ = nullptr;
     ID3D11Texture2D* dummyTex_ = nullptr;
     ID3D11ShaderResourceView* dummySrv_ = nullptr;
+    ID3D11ShaderResourceView* backbufferSrv_ = nullptr;
+    ID3D11Texture2D* backdropCopyTex_ = nullptr;
+    ID3D11ShaderResourceView* backdropCopySrv_ = nullptr;
     ID3D11Texture2D* backdropTexA_ = nullptr;
     ID3D11Texture2D* backdropTexB_ = nullptr;
+    ID3D11Texture2D* backdropTexC_ = nullptr;
     ID3D11RenderTargetView* backdropRtvA_ = nullptr;
     ID3D11RenderTargetView* backdropRtvB_ = nullptr;
+    ID3D11RenderTargetView* backdropRtvC_ = nullptr;
     ID3D11ShaderResourceView* backdropSrvA_ = nullptr;
     ID3D11ShaderResourceView* backdropSrvB_ = nullptr;
+    ID3D11ShaderResourceView* backdropSrvC_ = nullptr;
     bool backdropOk_ = false;
+    bool backdropDirect_ = false;
+    UINT backdropW_ = 1;
+    UINT backdropH_ = 1;
+    UINT backdropHalfW_ = 1;
+    UINT backdropHalfH_ = 1;
     int titleMaskW_ = 0;
     int titleMaskH_ = 0;
 

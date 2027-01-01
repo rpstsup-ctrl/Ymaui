@@ -2597,6 +2597,8 @@ void App::applyPlaylistTracks(const LikeOutcome& outcome) {
 void App::openTrackMenu(int index) {
     if (index < 0 || index >= trackCount()) return;
     trackMenuIndex_ = index;
+    trackMenuAnchorX_ = static_cast<float>(mouseX_);
+    trackMenuAnchorY_ = static_cast<float>(mouseY_);
     trackMenuPage_ = 0;
     trackMenuScroll_ = 0;
     trackMenuAnim_ = 0.f;
@@ -4618,8 +4620,10 @@ void App::invoke(int id) {
         return;
     }
     if (id >= RID_PLAY_TRACK_BASE && id < RID_PLAY_TRACK_BASE + trackCount()) {
+        // A double click on a tile that opens a list can otherwise replay the
+        // second click as a click on the first track of the newly opened list.
+        if (now_ - screenChangedAt_ < 0.3) return;
         playTrackFromVisible(id - RID_PLAY_TRACK_BASE);
-        openExpandedPlayer();
         return;
     }
     if (id >= RID_LIKE_TRACK_BASE && id < RID_LIKE_TRACK_BASE + trackCount()) {
@@ -4640,7 +4644,6 @@ void App::invoke(int id) {
     }
     if (id >= RID_PINNED_TRACK_BASE && id < RID_PINNED_TRACK_BASE + 10000) {
         playPinnedTrack(id - RID_PINNED_TRACK_BASE);
-        openExpandedPlayer();
         return;
     }
     if (id >= RID_PINNED_UNPIN_WAVE_BASE && id < RID_PINNED_UNPIN_WAVE_BASE + 10000) {
@@ -4961,6 +4964,13 @@ void App::invoke(int id) {
                 }
             }
             break;
+        case RID_TRACK_MENU_REPEAT:
+            if (trackMenuIndex_ >= 0) {
+                repeatTrack_ = !repeatTrack_;
+                closeTrackMenu();
+                toast(repeatTrack_ ? "Повтор трека включён" : "Повтор трека выключен");
+            }
+            break;
         case RID_TRACK_MENU_WAVE:
             if (trackMenuIndex_ >= 0) {
                 const int idx = trackMenuIndex_;
@@ -5060,7 +5070,6 @@ void App::invoke(int id) {
                 toast(shuffle_ ? "Перемешивание включено" : "Перемешивание выключено");
                 break;
             case RID_VOLUME_BTN:
-            case RID_EXPANDED_VOLUME:
                 toggleMute();
                 break;
         case RID_SETTINGS_OPEN:

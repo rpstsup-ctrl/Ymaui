@@ -133,7 +133,9 @@ bool Renderer::createPipelines() {
     if (!makePixelShader(cover.c_str(), "main", &psCover_)) return false;
     if (!makePixelShader(image.c_str(), "main", &psImage_)) return false;
     if (!makePixelShader(fill.c_str(), "main", &psFill_)) return false;
+    if (!makePixelShader(kBackdropDownPS, "main", &psBlurDown_)) return false;
     if (!makePixelShader(kBackdropBlurPS, "main", &psBlur_)) return false;
+    if (!makePixelShader(kBackdropUpPS, "main", &psBackdropUp_)) return false;
     if (!makePixelShader(kBackdropTintPS, "main", &psBackdrop_)) return false;
     return true;
 }
@@ -206,7 +208,6 @@ bool Renderer::createDeviceAndSwap(HWND hwnd, int width, int height) {
     sd.BufferDesc.Width = static_cast<UINT>(std::max(1, width));
     sd.BufferDesc.Height = static_cast<UINT>(std::max(1, height));
     sd.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     sd.OutputWindow = hwnd;
     sd.SampleDesc.Count = 1;
     sd.Windowed = TRUE;
@@ -214,16 +215,39 @@ bool Renderer::createDeviceAndSwap(HWND hwnd, int width, int height) {
 
     D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
                                   D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
-    D3D_FEATURE_LEVEL got{};
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels,
-                                               static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &sd,
-                                               &swap_, &device_, &got, &context_);
-    if (FAILED(hr)) {
-        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, levels,
-                                           static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &sd,
-                                           &swap_, &device_, &got, &context_);
-    }
+    auto releaseSwap = [&]() {
+        if (swap_) swap_->Release();
+        if (device_) device_->Release();
+        if (context_) context_->Release();
+        swap_ = nullptr;
+        device_ = nullptr;
+        context_ = nullptr;
+    };
+    auto tryCreate = [&](UINT usage) {
+        sd.BufferUsage = usage;
+        D3D_FEATURE_LEVEL got{};
+        HRESULT hr = D3D11CreateDeviceAndSwapChain(
+            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels,
+            static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &sd, &swap_, &device_, &got,
+            &context_);
+        if (FAILED(hr)) {
+            releaseSwap();
+            got = D3D_FEATURE_LEVEL_10_0;
+            hr = D3D11CreateDeviceAndSwapChain(
+                nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, levels,
+                static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &sd, &swap_, &device_, &got,
+                &context_);
+            if (FAILED(hr)) releaseSwap();
+        }
+        return hr;
+    };
+    // Sampling the backbuffer directly avoids a full-resolution copy for the
+    // backdrop blur. Some drivers do not expose an SRV for a swap-chain
+    // buffer; in that case fall back to a render target without that usage and
+    // a private copy in createTargets.
+    HRESULT hr = tryCreate(DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT);
+    if (FAILED(hr)) hr = tryCreate(DXGI_USAGE_RENDER_TARGET_OUTPUT);
     if (FAILED(hr)) {
         error_ = "D3D11CreateDeviceAndSwapChain failed";
         return false;
@@ -238,12 +262,41 @@ bool Renderer::createTargets() {
     D3D11_TEXTURE2D_DESC backDesc{};
     back->GetDesc(&backDesc);
     hr = device_->CreateRenderTargetView(back, nullptr, &rtv_);
+    ID3D11ShaderResourceView* backSrv = nullptr;
+    if (SUCCEEDED(hr)) {
+        if (FAILED(device_->CreateShaderResourceView(back, nullptr, &backSrv))) backSrv = nullptr;
+    }
     back->Release();
     if (FAILED(hr)) return false;
+    backbufferSrv_ = backSrv;
     backdropOk_ = false;
+    backdropDirect_ = backbufferSrv_ != nullptr;
+    if (!backdropDirect_) {
+        D3D11_TEXTURE2D_DESC copyDesc = backDesc;
+        copyDesc.Usage = D3D11_USAGE_DEFAULT;
+        copyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        copyDesc.CPUAccessFlags = 0;
+        copyDesc.MiscFlags = 0;
+        copyDesc.MipLevels = 1;
+        copyDesc.ArraySize = 1;
+        if (SUCCEEDED(device_->CreateTexture2D(&copyDesc, nullptr, &backdropCopyTex_))) {
+            if (FAILED(device_->CreateShaderResourceView(backdropCopyTex_, nullptr,
+                                                          &backdropCopySrv_))) {
+                backdropCopySrv_ = nullptr;
+            }
+        }
+    }
+    backdropW_ = (backDesc.Width + 3u) / 4u;
+    backdropH_ = (backDesc.Height + 3u) / 4u;
+    backdropHalfW_ = (backDesc.Width + 1u) / 2u;
+    backdropHalfH_ = (backDesc.Height + 1u) / 2u;
+    if (backdropW_ < 1) backdropW_ = 1;
+    if (backdropH_ < 1) backdropH_ = 1;
+    if (backdropHalfW_ < 1) backdropHalfW_ = 1;
+    if (backdropHalfH_ < 1) backdropHalfH_ = 1;
     D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = backDesc.Width;
-    desc.Height = backDesc.Height;
+    desc.Width = backdropW_;
+    desc.Height = backdropH_;
     desc.MipLevels = 1;
     desc.ArraySize = 1;
     desc.Format = backDesc.Format;
@@ -259,13 +312,26 @@ bool Renderer::createTargets() {
              SUCCEEDED(device_->CreateRenderTargetView(textures[i], nullptr, &rtvs[i])) &&
              SUCCEEDED(device_->CreateShaderResourceView(textures[i], nullptr, &srvs[i]));
     }
-    if (ok) {
+    D3D11_TEXTURE2D_DESC halfDesc = desc;
+    halfDesc.Width = backdropHalfW_;
+    halfDesc.Height = backdropHalfH_;
+    ID3D11Texture2D* halfTex = nullptr;
+    ID3D11RenderTargetView* halfRtv = nullptr;
+    ID3D11ShaderResourceView* halfSrv = nullptr;
+    const bool halfOk =
+        SUCCEEDED(device_->CreateTexture2D(&halfDesc, nullptr, &halfTex)) &&
+        SUCCEEDED(device_->CreateRenderTargetView(halfTex, nullptr, &halfRtv)) &&
+        SUCCEEDED(device_->CreateShaderResourceView(halfTex, nullptr, &halfSrv));
+    if (ok && halfOk && (backdropDirect_ || backdropCopySrv_)) {
         backdropTexA_ = textures[0];
         backdropTexB_ = textures[1];
+        backdropTexC_ = halfTex;
         backdropRtvA_ = rtvs[0];
         backdropRtvB_ = rtvs[1];
+        backdropRtvC_ = halfRtv;
         backdropSrvA_ = srvs[0];
         backdropSrvB_ = srvs[1];
+        backdropSrvC_ = halfSrv;
         backdropOk_ = true;
     } else {
         for (int i = 0; i < 2; ++i) {
@@ -273,7 +339,14 @@ bool Renderer::createTargets() {
             if (rtvs[i]) rtvs[i]->Release();
             if (textures[i]) textures[i]->Release();
         }
+        if (halfSrv) halfSrv->Release();
+        if (halfRtv) halfRtv->Release();
+        if (halfTex) halfTex->Release();
     }
+#ifdef YMAUI_CONSOLE
+    std::fprintf(stderr, "[blur] direct=%d size=%ux%u\n", backdropDirect_ ? 1 : 0, backdropW_,
+                 backdropH_);
+#endif
     return true;
 }
 
@@ -283,13 +356,24 @@ void Renderer::releaseTargets() {
         p = nullptr;
     };
     rel(rtv_);
+    rel(backbufferSrv_);
+    rel(backdropCopySrv_);
+    rel(backdropCopyTex_);
     rel(backdropSrvA_);
     rel(backdropSrvB_);
+    rel(backdropSrvC_);
     rel(backdropRtvA_);
     rel(backdropRtvB_);
+    rel(backdropRtvC_);
     rel(backdropTexA_);
     rel(backdropTexB_);
+    rel(backdropTexC_);
     backdropOk_ = false;
+    backdropDirect_ = false;
+    backdropW_ = 1;
+    backdropH_ = 1;
+    backdropHalfW_ = 1;
+    backdropHalfH_ = 1;
 }
 
 bool Renderer::init(HWND hwnd, int width, int height, const std::string& assetDir) {
@@ -423,7 +507,9 @@ void Renderer::releaseResources() {
     rel(raster_);
     rel(blendPremul_);
     rel(psImage_);
+    rel(psBlurDown_);
     rel(psBlur_);
+    rel(psBackdropUp_);
     rel(psBackdrop_);
     rel(psFill_);
     rel(psCover_);
@@ -975,7 +1061,7 @@ void Renderer::drawArt(const ArtDraw& a) {
 void Renderer::applyBackdrop(int layer) {
     auto& requests = backdropReqs_[layer];
     if (requests.empty()) return;
-    if (!backdropOk_ || !psBlur_ || !psBackdrop_) {
+    if (!backdropOk_ || !psBlurDown_ || !psBlur_ || !psBackdrop_) {
         requests.clear();
         return;
     }
@@ -988,14 +1074,19 @@ void Renderer::applyBackdrop(int layer) {
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     ID3D11ShaderResourceView* nulls[3] = {nullptr, nullptr, nullptr};
     context_->PSSetShaderResources(0, 3, nulls);
-    context_->CopyResource(backdropTexA_, back);
+    ID3D11ShaderResourceView* source = nullptr;
+    if (backdropDirect_) {
+        source = backbufferSrv_;
+    } else {
+        context_->CopyResource(backdropCopyTex_, back);
+        source = backdropCopySrv_;
+    }
     back->Release();
+    if (!source) {
+        requests.clear();
+        return;
+    }
 
-    D3D11_VIEWPORT vp{};
-    vp.Width = static_cast<float>(width_);
-    vp.Height = static_cast<float>(height_);
-    vp.MaxDepth = 1.f;
-    context_->RSSetViewports(1, &vp);
     context_->RSSetState(raster_);
     context_->OMSetBlendState(blendPremul_, nullptr, 0xffffffff);
     context_->PSSetSamplers(0, 1, &sampler_);
@@ -1005,37 +1096,55 @@ void Renderer::applyBackdrop(int layer) {
     context_->VSSetConstantBuffers(0, 1, &artCB_);
     context_->PSSetConstantBuffers(0, 1, &artCB_);
 
-    auto drawPass = [&](ID3D11RenderTargetView* target, ID3D11ShaderResourceView* source,
-                        float dx, float dy) {
+    // All off-screen passes render a full-target quad. The blur chain is a
+    // quarter-resolution Gaussian; the first pass downsamples with a 4x4 tent,
+    // then horizontal and vertical passes filter the small texture densely.
+    auto drawPass = [&](ID3D11RenderTargetView* target, ID3D11ShaderResourceView* src,
+                        UINT vw, UINT vh, ID3D11PixelShader* ps, float p0x, float p0y) {
         ID3D11ShaderResourceView* nullView = nullptr;
         context_->PSSetShaderResources(0, 1, &nullView);
+        D3D11_VIEWPORT vp{};
+        vp.Width = static_cast<float>(vw);
+        vp.Height = static_cast<float>(vh);
+        vp.MaxDepth = 1.f;
+        context_->RSSetViewports(1, &vp);
         context_->OMSetRenderTargets(1, &target, nullptr);
         ArtCB cb{};
-        cb.rect[2] = static_cast<float>(width_);
-        cb.rect[3] = static_cast<float>(height_);
-        cb.p0[0] = dx;
-        cb.p0[1] = dy;
-        cb.view[0] = static_cast<float>(width_);
-        cb.view[1] = static_cast<float>(height_);
+        cb.rect[2] = static_cast<float>(vw);
+        cb.rect[3] = static_cast<float>(vh);
+        cb.p0[0] = p0x;
+        cb.p0[1] = p0y;
+        cb.view[0] = static_cast<float>(vw);
+        cb.view[1] = static_cast<float>(vh);
         cb.view[2] = 1.f;
         cb.view[3] = 1.f;
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context_->Map(artCB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
         std::memcpy(mapped.pData, &cb, sizeof(cb));
         context_->Unmap(artCB_, 0);
-        context_->PSSetShader(psBlur_, nullptr, 0);
-        context_->PSSetShaderResources(0, 1, &source);
+        context_->PSSetShader(ps, nullptr, 0);
+        context_->PSSetShaderResources(0, 1, &src);
         context_->Draw(4, 0);
     };
-    const float step = std::max(3.f, static_cast<float>(height_) / 160.f);
-    // shortcut: any layer with backdrop requests blurs the whole frame; crop to
-    // the request bounds if the persistent wave-control blur ever costs too much.
-    drawPass(backdropRtvB_, backdropSrvA_, step, 0.f);
-    drawPass(backdropRtvA_, backdropSrvB_, 0.f, step);
 
+    drawPass(backdropRtvA_, source, backdropW_, backdropH_, psBlurDown_,
+             1.f / static_cast<float>(width_), 1.f / static_cast<float>(height_));
+    constexpr float kTap = 1.f;
+    drawPass(backdropRtvB_, backdropSrvA_, backdropW_, backdropH_, psBlur_, kTap, 0.f);
+    drawPass(backdropRtvA_, backdropSrvB_, backdropW_, backdropH_, psBlur_, 0.f, kTap);
+    drawPass(backdropRtvC_, backdropSrvA_, backdropHalfW_, backdropHalfH_, psBackdropUp_, 0.f,
+             0.f);
+
+    // Composite the quarter-resolution result back onto the window through the
+    // rounded panel mask. Hardware bilinear filtering performs the upsample.
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     ID3D11ShaderResourceView* nullView = nullptr;
     context_->PSSetShaderResources(0, 1, &nullView);
+    D3D11_VIEWPORT vp{};
+    vp.Width = static_cast<float>(width_);
+    vp.Height = static_cast<float>(height_);
+    vp.MaxDepth = 1.f;
+    context_->RSSetViewports(1, &vp);
     ID3D11RenderTargetView* target = rtv_;
     context_->OMSetRenderTargets(1, &target, nullptr);
     context_->PSSetShader(psBackdrop_, nullptr, 0);
@@ -1055,7 +1164,7 @@ void Renderer::applyBackdrop(int layer) {
         if (FAILED(context_->Map(artCB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) continue;
         std::memcpy(mapped.pData, &cb, sizeof(cb));
         context_->Unmap(artCB_, 0);
-        context_->PSSetShaderResources(0, 1, &backdropSrvA_);
+        context_->PSSetShaderResources(0, 1, &backdropSrvC_);
         context_->Draw(4, 0);
     }
     context_->PSSetShaderResources(0, 1, &nullView);

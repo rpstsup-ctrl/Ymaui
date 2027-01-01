@@ -757,8 +757,46 @@ float4 main(In i) : SV_TARGET {
 }
 )HLSL";
 
-// Backdrop blur: two separable 9-tap gaussian passes over a snapshot of the
-// frame. uP0.xy is the per-pass step in pixels.
+// Downsample to a quarter-resolution buffer with a 4x4 tent filter. uP0.xy is
+// one source texel in UV space; sampling with linear filtering keeps the
+// kernel dense, so thin text and images do not leave periodic echoes.
+static const char* kBackdropDownPS = R"HLSL(
+cbuffer ArtCB : register(b0) {
+    float4 uRect;
+    float4 uP0;
+    float4 uP1;
+    float4 uP2;
+    float4 uPal0;
+    float4 uPal1;
+    float4 uPal2;
+    float4 uPal3;
+    float4 uView;
+};
+Texture2D<float4> srcTex : register(t0);
+SamplerState sampLin : register(s0);
+struct In {
+    float4 pos : SV_POSITION;
+    float2 local : TEXCOORD0;
+};
+float4 main(In i) : SV_TARGET {
+    float2 uv = i.local / uRect.zw;
+    float2 t = uP0.xy;
+    float4 c = srcTex.Sample(sampLin, uv) * 0.25;
+    c += (srcTex.Sample(sampLin, uv + float2(t.x, 0.0)) +
+          srcTex.Sample(sampLin, uv - float2(t.x, 0.0)) +
+          srcTex.Sample(sampLin, uv + float2(0.0, t.y)) +
+          srcTex.Sample(sampLin, uv - float2(0.0, t.y))) * 0.125;
+    c += (srcTex.Sample(sampLin, uv + float2(t.x, t.y)) +
+          srcTex.Sample(sampLin, uv + float2(-t.x, t.y)) +
+          srcTex.Sample(sampLin, uv + float2(t.x, -t.y)) +
+          srcTex.Sample(sampLin, uv + float2(-t.x, -t.y))) * 0.0625;
+    return c;
+}
+)HLSL";
+
+// Backdrop blur: dense separable Gaussian over the quarter-resolution buffer.
+// uP0.xy is the tap step along one axis, so the kernel is a true Gaussian
+// rather than a few widely-spaced samples that ghost high-contrast edges.
 static const char* kBackdropBlurPS = R"HLSL(
 cbuffer ArtCB : register(b0) {
     float4 uRect;
@@ -778,14 +816,45 @@ struct In {
     float2 local : TEXCOORD0;
 };
 float4 main(In i) : SV_TARGET {
-    float2 uv = i.local / uView.xy;
-    float2 d = uP0.xy / uView.xy;
-    float4 c = srcTex.Sample(sampLin, uv) * 0.2270270270;
-    c += (srcTex.Sample(sampLin, uv + d * 1.3846153846) +
-          srcTex.Sample(sampLin, uv - d * 1.3846153846)) * 0.3162162162;
-    c += (srcTex.Sample(sampLin, uv + d * 3.2307692308) +
-          srcTex.Sample(sampLin, uv - d * 3.2307692308)) * 0.0702702703;
-    return float4(c.rgb, 1.0);
+    float2 uv = i.local / uRect.zw;
+    float2 step = uP0.xy / uRect.zw;
+    float4 c = 0.0;
+    float total = 0.0;
+    [unroll]
+    for (int k = -11; k <= 11; ++k) {
+        float x = k / 3.5;
+        float w = exp(-0.5 * x * x);
+        c += srcTex.Sample(sampLin, uv + step * k) * w;
+        total += w;
+    }
+    return float4(c.rgb / total, 1.0);
+}
+)HLSL";
+
+// First half of the 2x upsampling chain (quarter -> half). Linear filtering
+// already removes the coarse steps, and the final composite performs the
+// second 2x upsample to the window.
+static const char* kBackdropUpPS = R"HLSL(
+cbuffer ArtCB : register(b0) {
+    float4 uRect;
+    float4 uP0;
+    float4 uP1;
+    float4 uP2;
+    float4 uPal0;
+    float4 uPal1;
+    float4 uPal2;
+    float4 uPal3;
+    float4 uView;
+};
+Texture2D<float4> srcTex : register(t0);
+SamplerState sampLin : register(s0);
+struct In {
+    float4 pos : SV_POSITION;
+    float2 local : TEXCOORD0;
+};
+float4 main(In i) : SV_TARGET {
+    float2 uv = i.local / uRect.zw;
+    return float4(srcTex.Sample(sampLin, uv).rgb, 1.0);
 }
 )HLSL";
 

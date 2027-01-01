@@ -344,13 +344,13 @@ void App::drawSidebarContent(Renderer& r, int layer) {
         r.addShape(layer, plate, 9.f, active ? rgba(0x28282b) : rgba(0x1c1c1f),
                    rgba(0x151518), 1.f, rgba(0xffffff, 0.05f));
         const Col ic =
-            active ? rgba(0xffe500) : mixHover(rgba(0xaeaba6), rgba(0xffffff), RID_NAV_SETTINGS);
+            active ? rgba(0xf7f4ef) : mixHover(rgba(0xaeaba6), rgba(0xffffff), RID_NAV_SETTINGS);
         if (!drawIcon(r, layer, ICON_MORE, Rect{plate.cx() - 11.f, plate.cy() - 11.f, 22.f, 22.f},
                       ic)) {
             drawCentered(r, layer, plate.cx(), plate.cy(), "...", 14.f, ic);
         }
         r.addText(layer, item.x + 54.f, item.y + 15.f, "Настройки", 15.f,
-                  active ? rgba(0xffe500)
+                  active ? rgba(0xf7f4ee)
                          : mixHover(rgba(0xadaaa6), rgba(0xffffff), RID_NAV_SETTINGS));
         addRegion(RID_NAV_SETTINGS, item, CUR_HAND);
     }
@@ -1121,8 +1121,7 @@ void App::drawCollection(Renderer& r) {
     const float sw = sidebarW();
     const float mainX = sw;
     const float mainW = static_cast<float>(width_) - mainX;
-    r.addShape(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, 0.f, rgba(0x111113),
-               rgba(0x08080a));
+    r.addBox(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, rgba(0x0b0b0e));
     const float pad = pagePad();
     const float x = mainX + pad;
     const float contentW = mainW - 2.f * pad;
@@ -1437,8 +1436,7 @@ void App::drawLiked(Renderer& r) {
     const float sw = sidebarW();
     const float mainX = sw;
     const float mainW = static_cast<float>(width_) - mainX;
-    r.addShape(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, 0.f, rgba(0x151318),
-               rgba(0x08080a));
+    r.addBox(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, rgba(0x0b0b0e));
     const float pad = pagePad();
     const float x = mainX + pad;
     const float contentW = mainW - 2.f * pad;
@@ -1637,8 +1635,7 @@ void App::drawPlaylist(Renderer& r) {
     const float sw = sidebarW();
     const float mainX = sw;
     const float mainW = static_cast<float>(width_) - mainX;
-    r.addShape(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, 0.f, rgba(0x141316),
-               rgba(0x08080a));
+    r.addBox(0, Rect{mainX, 0.f, mainW, static_cast<float>(height_)}, rgba(0x0b0b0e));
     const float pad = pagePad();
     const float x = mainX + pad;
     const float contentW = mainW - 2.f * pad;
@@ -1803,6 +1800,9 @@ void App::drawMiniPlayer(Renderer& r) {
     const Rect bar{sw, y, bw, h};
     addGlassPanel(r, 3, Rect{bar.x, bar.y, bar.w, bar.h + 18.f}, 0.f);
     addRegion(0, bar, CUR_ARROW);
+    const Rect seekTrack{bar.x + 20.f, bar.y + h - 9.f, bar.w - 40.f, 4.f};
+    miniSeekRect_ = Rect{seekTrack.x, bar.y + h - 22.f, seekTrack.w, 22.f};
+    addRegion(RID_MINI_SEEK, miniSeekRect_, CUR_HAND);
 
     const float x0 = bar.x + 20.f;
     const Rect cov{x0, bar.y + 14.f, 46.f, 46.f};
@@ -1895,16 +1895,28 @@ void App::drawMiniPlayer(Renderer& r) {
     }
     addRegion(RID_MINI_LIKE, likeR, CUR_HAND);
 
-    const Rect sk{bar.x + 20.f, bar.y + h - 5.f, bar.w - 40.f, 3.f};
     const double dur = currentDuration();
     const double prog = std::clamp(shownProgress(), 0.0, dur);
     const float ratio = dur > 0.0 ? static_cast<float>(prog / dur) : 0.f;
-    r.addBox(3, sk, rgba(0xffffff, 0.08f), 1.5f);
+    const bool seeking = drag_ == DRAG_SEEK_MINI;
+    const float seekHover = std::max(hoverAmt(RID_MINI_SEEK), seeking ? 1.f : 0.f);
+    const float seekH = 4.f + 1.5f * seekHover;
+    const Rect sk{seekTrack.x, bar.y + h - 5.f - seekH, seekTrack.w, seekH};
+    r.addBox(3, sk, rgba(0xffffff, 0.16f + 0.10f * seekHover), seekH * 0.5f);
     if (ratio > 0.0002f) {
-        r.addFill(3, sk, 1.5f, ratio, rgba(0xffffff), rgba(0xffffff), 0.34f);
+        r.addFill(3, sk, seekH * 0.5f, ratio, rgba(0xffffff), rgba(0xffffff),
+                  0.52f + 0.18f * seekHover);
     }
-    miniSeekRect_ = Rect{sk.x - 4.f, bar.y + h - 14.f, sk.w + 8.f, 14.f};
-    addRegion(RID_MINI_SEEK, miniSeekRect_, CUR_HAND);
+    const float knob = 4.5f + 1.5f * seekHover;
+    const float knobX = std::clamp(sk.x + sk.w * ratio, sk.x, sk.right());
+    r.addBox(3, Rect{knobX - knob, sk.cy() - knob, knob * 2.f, knob * 2.f},
+             rgba(0xffffff, 0.92f), knob);
+    if (dur > 0.2) {
+        const int remaining = static_cast<int>(std::ceil(std::max(0.0, dur - prog)));
+        const std::string left = "-" + formatTime(remaining);
+        r.addText(3, bar.right() - 20.f, bar.y + h - 32.f, left, 11.f,
+                  rgba(0xf2eef0, 0.62f + 0.22f * seekHover), 2);
+    }
 }
 
 void App::drawExpandedPlayer(Renderer& r) {
@@ -1917,6 +1929,7 @@ void App::drawExpandedPlayer(Renderer& r) {
     const int layer = 5;
     const int controlLayer = 6;
     addRegion(RID_EXPANDED_BLOCK, Rect{0.f, 0.f, W, H}, CUR_ARROW);
+    volumeButtonRect_ = Rect{};
 
     ensureCover(current_);
     if (current_ != expandedCoverShownTrack_) {
@@ -2037,25 +2050,6 @@ void App::drawExpandedPlayer(Renderer& r) {
         }
     }
     if (expandedOpen_) addRegion(RID_EXPANDED_CLOSE, closeRect, CUR_HAND);
-
-    const Rect volRect{42.f, closeRect.y, 46.f, 46.f};
-    drawRoundButton(r, layer, volRect, RID_EXPANDED_VOLUME, false,
-                    pressedId_ == RID_EXPANDED_VOLUME);
-    {
-        const float h = hoverAmt(RID_EXPANDED_VOLUME);
-        const Col vc = mixc(rgba(volume_ <= 0.001f ? 0x7b7774 : 0xe6e2dd), rgba(0xffffff), h);
-        if (!drawIcon(r, layer, volume_ <= 0.001f ? ICON_VOLUME_OFF : ICON_VOLUME,
-                      Rect{volRect.cx() - 10.f, volRect.cy() - 10.f, 20.f, 20.f}, vc)) {
-            drawMultiline(r, layer, volRect.cx(), volRect.cy(),
-                          {"   /|", "  / |", " /  |))", "/___|))"}, 9.f, 8.2f, vc);
-        }
-    }
-    if (expandedOpen_) {
-        addRegion(RID_EXPANDED_VOLUME, volRect, CUR_HAND);
-        volumeButtonRect_ = volRect;
-    } else {
-        volumeButtonRect_ = Rect{};
-    }
 
     const float controls = easeOutCubic(clampf(expandedControlsAnim_, 0.f, 1.f));
     if (expandedOpen_ && controls > 0.02f) {
@@ -2260,7 +2254,7 @@ void App::drawSettings(Renderer& r) {
     // Register the backdrop first; panel background is registered after it and blocks the click.
     addRegion(RID_SETTINGS_BACKDROP, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.28f * ease));
-    addGlassPanel(r, 6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, ease);
+    r.addBox(6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, rgba(0x0b0b0e, ease));
     addRegion(0, Rect{panelX, 0.f, pw, H}, CUR_ARROW);
 
     const float titleSize = 22.5f;
@@ -2325,9 +2319,9 @@ void App::drawSettings(Renderer& r) {
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
                 addHazySurface(r, 6, chip, chipH * 0.5f, hov, press, 1.f,
-                               isActive ? 0.035f : 0.f);
+                               isActive ? 0.06f : 0.f);
                 drawCentered(r, 6, chip.cx(), chip.cy(), opts[oi], 13.f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf1eef0));
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f));
                 addRegion(rid, chip, CUR_HAND);
                 cx += w + 8.f;
             }
@@ -2343,7 +2337,7 @@ void App::drawSettings(Renderer& r) {
                 const bool isActive = active[g] == oi;
                 const float hov = hoverAmt(rid);
                 addHazySurface(r, 6, tile, 15.f, hov, pressedId_ == rid ? 1.f : 0.f, 1.f,
-                               isActive ? 0.04f : 0.f);
+                               isActive ? 0.06f : 0.f);
                 if (oi == 0 &&
                     drawIcon(r, 6, ICON_LIKED,
                              Rect{tile.cx() - 16.f, ty + 15.f, 32.f, 32.f}, rgba(0xff5f6c))) {
@@ -2370,7 +2364,7 @@ void App::drawSettings(Renderer& r) {
                                   rgba(0x66e37e), isActive ? 1.f : 0.94f);
                 }
                 drawCentered(r, 6, tile.cx(), ty + 68.f, opts[oi], 12.5f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0));
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f));
                 addRegion(rid, tile, CUR_HAND);
             }
             y = ty + tileH + 16.f;
@@ -2390,7 +2384,7 @@ void App::drawSettings(Renderer& r) {
                 }
                 drawMoodOrb(r, 6, Rect{ccx - orb * 0.5f, orbY, orb, orb}, oi, 1.f);
                 drawCentered(r, 6, ccx, orbY + orb + 14.f, opts[oi], 12.f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0));
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f));
                 addRegion(rid, Rect{bx + cellW * static_cast<float>(oi), orbY - 4.f, cellW, orb + 36.f},
                           CUR_HAND);
             }
@@ -2425,7 +2419,7 @@ void App::drawGeneralSettings(Renderer& r) {
     const float panelX = W - pw * ease;
     addRegion(RID_SETTINGS_BACKDROP, Rect{0.f, 0.f, W, H}, CUR_ARROW);
     r.addBox(6, Rect{0.f, 0.f, W, H}, rgba(0x020203, 0.28f * ease));
-    addGlassPanel(r, 6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, 0.f, ease);
+    r.addBox(6, Rect{panelX, -4.f, pw + 4.f, H + 8.f}, rgba(0x0b0b0e, ease));
     addRegion(0, Rect{panelX, 0.f, pw, H}, CUR_ARROW);
 
     const float bx = panelX + 24.f;
@@ -2458,7 +2452,7 @@ void App::drawGeneralSettings(Renderer& r) {
             const float frac = clampf(static_cast<float>(appBrightness_) / 100.f, 0.f, 1.f);
             const float fillW = track.w * frac;
             if (fillW > 0.5f) {
-                r.addBox(6, Rect{track.x, track.y, fillW, track.h}, rgba(0xffe500), 3.f);
+                r.addBox(6, Rect{track.x, track.y, fillW, track.h}, rgba(0xf2efec), 3.f);
             }
             const float knob = 12.f;
             const float kx = clampf(track.x + fillW, track.x, track.right()) - knob * 0.5f;
@@ -2474,7 +2468,7 @@ void App::drawGeneralSettings(Renderer& r) {
         const float h = hoverAmt(rid);
         if (h > 0.01f) r.addBox(6, row, rgba(0xffffff, 0.08f * h), 12.f);
         r.addText(6, bx + 16.f, y + 14.f, label, 14.f, rgba(0xf1edf0));
-        const Col sc = value ? rgba(0xffe500) : rgba(0x85817f);
+        const Col sc = value ? rgba(0xf4f2ef) : rgba(0x85817f);
         const float sw = r.textWidth(value ? "Вкл" : "Выкл", 13.f);
         r.addText(6, row.right() - 16.f - sw, y + 15.f, value ? "Вкл" : "Выкл", 13.f, sc);
         addRegion(rid, row, CUR_HAND);
@@ -2511,9 +2505,9 @@ void App::drawGeneralSettings(Renderer& r) {
         const bool active = waveFixedHue_ < 0.f;
         addHazySurface(r, 6, autoR, 15.f, hoverAmt(RID_SETTINGS_SWATCH_BASE),
                        pressedId_ == RID_SETTINGS_SWATCH_BASE ? 1.f : 0.f, 1.f,
-                       active ? 0.035f : 0.f);
+                       active ? 0.06f : 0.f);
         drawCentered(r, 6, autoR.cx(), autoR.cy(), "Авто", 12.f,
-                     active ? rgba(0xfff09a) : rgba(0xe6e2de));
+                     active ? rgba(0xffffff) : rgba(0xe6e2de, 0.80f));
         addRegion(RID_SETTINGS_SWATCH_BASE, expanded(autoR, 4.f), CUR_HAND);
         for (int i = 0; i < 8; ++i) {
             const Rect sw{bx + 60.f + static_cast<float>(i) * 38.f, y + 2.f, 26.f, 26.f};
@@ -2914,9 +2908,9 @@ void App::drawAddDialog(Renderer& r) {
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
                 addHazySurface(r, layer, chip, chipH * 0.5f, hov, press, anim,
-                               isActive ? 0.035f : 0.f);
+                               isActive ? 0.06f : 0.f);
                 drawCentered(r, layer, chip.cx(), chip.cy(), opts[oi], 13.f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf1eef0), anim);
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f), anim);
                 addRegion(rid, chip, CUR_HAND);
                 cx += w + chipGap;
             }
@@ -2934,7 +2928,7 @@ void App::drawAddDialog(Renderer& r) {
                 const float hov = hoverAmt(rid);
                 const float press = pressedId_ == rid ? 1.f : 0.f;
                 addHazySurface(r, layer, tile, 16.f, hov, press, anim,
-                               isActive ? 0.04f : 0.f);
+                               isActive ? 0.06f : 0.f);
                 const Col iconCol =
                     oi == 0 ? rgba(0xff5f6c) : (oi == 1 ? rgba(0xffd84a) : rgba(0x66e37e));
                 const Rect iconRect{tile.cx() - 16.f, tile.y + 14.f, 32.f, 32.f};
@@ -2952,7 +2946,7 @@ void App::drawAddDialog(Renderer& r) {
                     }
                 }
                 drawCentered(r, layer, tile.cx(), tile.y + 70.f, opts[oi], 12.5f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0), anim);
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f), anim);
                 addRegion(rid, tile, CUR_HAND);
                 tx += tileW + tileGap;
             }
@@ -2976,7 +2970,7 @@ void App::drawAddDialog(Renderer& r) {
                 }
                 drawMoodOrb(r, layer, Rect{ccx - orb * 0.5f, orbTop, orb, orb}, oi, anim);
                 drawCentered(r, layer, ccx, orbTop + orb + 16.f, opts[oi], 12.f,
-                             isActive ? rgba(0xfff09a) : rgba(0xf0edf0), anim);
+                             isActive ? rgba(0xffffff) : rgba(0xe9e5e0, 0.80f), anim);
                 addRegion(rid, Rect{startX + cellW * static_cast<float>(oi), orbTop - 6.f, cellW,
                                     orb + 40.f},
                           CUR_HAND);
@@ -3220,11 +3214,25 @@ void App::drawTrackMenu(Renderer& r) {
     const float sepH = 13.f;
     const Track& t = track(trackMenuIndex_);
     const bool disliked = dislikedYandexIds_.count(t.yandexId) != 0;
-    const float mainCount = canRemoveFromPlaylist ? 5.f : 4.f;
+    const float mainCount = canRemoveFromPlaylist ? 6.f : 5.f;
     const float mainH =
         pad * 2.f + rowH * mainCount + sepH * (canRemoveFromPlaylist ? 2.f : 1.f);
-    const float mx = (W - mw) * 0.5f;
-    const float mainY = (H - mainH) * 0.5f + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
+    const bool anchored = trackMenuAnchorX_ > 0.f || trackMenuAnchorY_ > 0.f;
+    float mx = (W - mw) * 0.5f;
+    float mainYBase = (H - mainH) * 0.5f;
+    float bottomLimit = H - 8.f;
+    if (screen_ != SCR_WAVE && expandedAnim_ <= 0.004f) bottomLimit = H - 74.f - 8.f;
+    if (anchored) {
+        const float ax = clampf(trackMenuAnchorX_, 8.f, W - 8.f);
+        const float ay = clampf(trackMenuAnchorY_, 8.f, H - 8.f);
+        if (ax + 8.f + mw <= W - 8.f) mx = ax + 8.f;
+        else if (ax - 8.f - mw >= 8.f) mx = ax - 8.f - mw;
+        else mx = clampf(ax - mw * 0.5f, 8.f, W - mw - 8.f);
+        const float below = ay - 14.f;
+        mainYBase = (below + mainH <= bottomLimit) ? below : ay - 34.f - mainH;
+        mainYBase = clampf(mainYBase, 8.f, std::max(8.f, bottomLimit - mainH));
+    }
+    const float mainY = mainYBase + (trackMenuClosing_ ? 0.f : (1.f - anim) * 16.f);
     r.addShape(7, Rect{mx + 2.f, mainY + 8.f, mw, mainH}, 16.f, rgba(0x000000, 0.18f),
                rgba(0x000000, 0.18f));
     addGlassPanel(r, 7, Rect{mx, mainY, mw, mainH}, 16.f);
@@ -3233,13 +3241,16 @@ void App::drawTrackMenu(Renderer& r) {
     drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_ADD_PLAYLIST,
                  ICON_MENU_ADD_PLAYLIST, "Добавить в плейлист", true);
     y += rowH;
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_PIN, ICON_PIN,
+                 isTrackPinned(t.yandexId) ? "Открепить" : "Закрепить");
+    y += rowH;
     r.addBox(7, Rect{mx + 14.f, y + 6.f, mw - 28.f, 1.f}, rgba(0xffffff, 0.07f));
     y += sepH;
     drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_WAVE, ICON_MENU_WAVE,
                  "Моя волна по треку");
     y += rowH;
-    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_PIN, ICON_PIN,
-                 isTrackPinned(t.yandexId) ? "Открепить" : "Закрепить");
+    drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_REPEAT, ICON_REPEAT,
+                 repeatTrack_ ? "Не повторять трек" : "Повторять трек");
     y += rowH;
     drawMenuItem(r, 7, Rect{mx + 6.f, y, mw - 12.f, rowH}, RID_TRACK_MENU_DISLIKE,
                  ICON_MENU_DISLIKE, disliked ? "Убрать «не нравится»" : "Не нравится");
@@ -3278,7 +3289,7 @@ void App::drawTrackMenu(Renderer& r) {
             onLeft = true;
         }
         sx += (1.f - subAnim) * (onLeft ? 10.f : -10.f);
-        const float maxSy = std::max(8.f, H - sh - 8.f);
+        const float maxSy = std::max(8.f, bottomLimit - sh);
         const float sy = std::clamp(mainY + pad, 8.f, maxSy);
         const Rect subRect{sx, sy, sw, sh};
         r.addShape(7, Rect{sx + 2.f, sy + 8.f, sw, sh}, 16.f,

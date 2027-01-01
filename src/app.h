@@ -507,6 +507,8 @@ private:
     int trackMenuScroll_ = 0;
     float trackMenuAnim_ = 0.f;
     float trackSubmenuAnim_ = 0.f;
+    float trackMenuAnchorX_ = -1.f;
+    float trackMenuAnchorY_ = -1.f;
     bool trackMenuClosing_ = false;
     int playlistMenuIndex_ = -1;
     int playlistMenuPage_ = -1;

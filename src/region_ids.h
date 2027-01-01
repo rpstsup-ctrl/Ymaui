@@ -72,6 +72,7 @@ enum RegionId : int {
     RID_TRACK_MENU_PLAYLIST_BASE = 910,
     RID_TRACK_MENU_REMOVE_PLAYLIST = 980,
     RID_TRACK_MENU_ADD_LIKED = 981,
+    RID_TRACK_MENU_REPEAT = 982,
     RID_PLAYLIST_MENU_BLOCK = 990,
     RID_PLAYLIST_MENU_CLOSE = 991,
     RID_PLAYLIST_MENU_RENAME = 992,
@@ -132,7 +133,6 @@ enum RegionId : int {
     RID_EXPANDED_MORE = 240006,
     RID_EXPANDED_LIKE = 240007,
     RID_EXPANDED_SEEK = 240008,
-    RID_EXPANDED_VOLUME = 240009,
 };
 
 // The dynamic catalog is capped at 3000 tracks on top of the built-in catalog.
