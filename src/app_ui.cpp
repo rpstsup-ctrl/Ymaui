@@ -359,6 +359,7 @@ void App::drawSidebarContent(Renderer& r, int layer) {
 
 void App::drawSidebarPins(Renderer& r) {
     const float sw = sidebarW();
+    constexpr int kPinsLayer = 4;
     struct PinRow {
         int kind = 0;  // 0 = playlist, 1 = wave preset, 2 = track, 3 = liked
         int pinPos = 0;
@@ -494,7 +495,7 @@ void App::drawSidebarPins(Renderer& r) {
 
     r.addText(2, 28.f, headerY, "ЗАКРЕПЛЕНО", 10.5f, rgba(0x807c79));
     if (listH <= 1.f) return;
-    r.setClip(5, Rect{0.f, listTop, sw, listH});
+    r.setClip(kPinsLayer, Rect{0.f, listTop, sw, listH});
 
     auto drawRow = [&](const PinnedRowAnim& anim, bool active, const std::string& key) {
         if (anim.alpha <= 0.004f) return;
@@ -534,20 +535,20 @@ void App::drawSidebarPins(Renderer& r) {
         const float hover = active ? hoverAmt(openRid) : 0.f;
         const bool dragging = active && !key.empty() && key == pinDragKey_;
         if (dragging) {
-            r.addShape(5, row, 12.f, rgba(0xffffff, 0.08f * a), rgba(0xffffff, 0.045f * a), 1.f,
+            r.addShape(kPinsLayer, row, 12.f, rgba(0xffffff, 0.08f * a), rgba(0xffffff, 0.045f * a), 1.f,
                        rgba(0xffe500, 0.32f * a));
         } else if (selected) {
-            r.addShape(5, row, 12.f, rgba(0x1b1b1e, a), rgba(0x1b1b1e, a));
+            r.addShape(kPinsLayer, row, 12.f, rgba(0x1b1b1e, a), rgba(0x1b1b1e, a));
         } else if (hover > 0.01f) {
-            r.addShape(5, row, 12.f, rgba(0xffffff, 0.045f * hover * a),
+            r.addShape(kPinsLayer, row, 12.f, rgba(0xffffff, 0.045f * hover * a),
                        rgba(0xffffff, 0.025f * hover * a));
         }
         const Rect cov{row.x + 28.f, ry + 6.f, 32.f, 32.f};
         if (anim.kind == 3) {
             if (r.hasCoverImage(likedSlot())) {
-                r.addImage(5, cov, likedSlot(), 8.f, 1.f, a);
+                r.addImage(kPinsLayer, cov, likedSlot(), 8.f, 1.f, a);
             } else {
-                r.artCover(5, cov, ART_HEART, likedPalette(), now_, 8.f, 1.f, a, 0.7f);
+                r.artCover(kPinsLayer, cov, ART_HEART, likedPalette(), now_, 8.f, 1.f, a, 0.7f);
             }
         } else if (anim.kind == 0) {
             const bool valid = anim.target >= 0 &&
@@ -556,26 +557,26 @@ void App::drawSidebarPins(Renderer& r) {
             if (valid && anim.target < static_cast<int>(playlistCoverLoaded_.size()) &&
                 playlistCoverLoaded_[anim.target] &&
                 r.hasCoverImage(kPlaylistCoverBase + anim.target)) {
-                r.addImage(5, cov, kPlaylistCoverBase + anim.target, 8.f, 1.f, a);
+                r.addImage(kPinsLayer, cov, kPlaylistCoverBase + anim.target, 8.f, 1.f, a);
             } else {
-                r.artCover(5, cov, ART_BARS,
+                r.artCover(kPinsLayer, cov, ART_BARS,
                            Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
                                    rgba(0x101024)},
                            now_, 8.f, 1.f, a,
                            static_cast<float>(std::max(0, anim.target)) * 0.5f);
             }
         } else if (anim.kind == 1) {
-            drawWavePresetOrb(r, 5, cov, anim.waveColor, a);
+            drawWavePresetOrb(r, kPinsLayer, cov, anim.waveColor, a);
         } else {
             const bool valid = anim.target >= 0 && anim.target < trackCount();
             if (valid) ensureCover(anim.target);
             if (valid && r.hasCoverImage(anim.target)) {
-                r.addImage(5, cov, anim.target, 8.f, 1.f, a);
+                r.addImage(kPinsLayer, cov, anim.target, 8.f, 1.f, a);
             } else if (valid) {
                 const Track& tr = track(anim.target);
-                r.artCover(5, cov, tr.art, tr.pal, now_, 8.f, 1.f, a, 0.6f);
+                r.artCover(kPinsLayer, cov, tr.art, tr.pal, now_, 8.f, 1.f, a, 0.6f);
             } else {
-                r.artCover(5, cov, ART_BARS,
+                r.artCover(kPinsLayer, cov, ART_BARS,
                            Palette{rgba(0x8fffe6), rgba(0x2fb6d8), rgba(0x5148d8),
                                    rgba(0x101024)},
                            now_, 8.f, 1.f, a, 0.f);
@@ -584,26 +585,26 @@ void App::drawSidebarPins(Renderer& r) {
         const Rect pinBtn{row.x + 2.f, ry + 8.f, 24.f, 28.f};
         const float pinHover = active ? hoverAmt(unpinRid) : 0.f;
         if (pinHover > 0.01f) {
-            r.addShape(5, pinBtn, 8.f, rgba(0xffffff, 0.07f * pinHover * a),
+            r.addShape(kPinsLayer, pinBtn, 8.f, rgba(0xffffff, 0.07f * pinHover * a),
                        rgba(0xffffff, 0.03f * pinHover * a));
         }
         const Col pinCol =
             mixc(rgba(0x9a9691), rgba(0xffe500), pinHover);
-        if (!drawIcon(r, 5, ICON_PIN,
+        if (!drawIcon(r, kPinsLayer, ICON_PIN,
                       Rect{pinBtn.cx() - 8.f, pinBtn.cy() - 8.f, 16.f, 16.f}, pinCol, a)) {
-            drawCentered(r, 5, pinBtn.cx(), pinBtn.cy(), "P", 11.f, pinCol, a);
+            drawCentered(r, kPinsLayer, pinBtn.cx(), pinBtn.cy(), "P", 11.f, pinCol, a);
         }
         const float textX = cov.right() + 10.f;
         const float maxTextW = row.right() - textX - 16.f;
         const Col titleCol = selected ? rgba(0xffe500) : rgba(0xeae6e1);
-        r.addText(5, textX, ry + 7.f, r.fitText(anim.title, 12.5f, maxTextW), 12.5f, titleCol, 0,
+        r.addText(kPinsLayer, textX, ry + 7.f, r.fitText(anim.title, 12.5f, maxTextW), 12.5f, titleCol, 0,
                   a);
-        r.addText(5, textX, ry + 24.f, r.fitText(anim.subtitle, 10.5f, maxTextW), 10.5f,
+        r.addText(kPinsLayer, textX, ry + 24.f, r.fitText(anim.subtitle, 10.5f, maxTextW), 10.5f,
                   rgba(0x878481), 0, a);
         const float gripA = active ? std::max(hover * 0.45f, dragging ? 0.7f : 0.f) * a : 0.f;
         if (gripA > 0.01f) {
             for (int g = 0; g < 3; ++g) {
-                r.addBox(5, Rect{row.right() - 11.f, ry + 18.f + static_cast<float>(g) * 4.f, 6.f,
+                r.addBox(kPinsLayer, Rect{row.right() - 11.f, ry + 18.f + static_cast<float>(g) * 4.f, 6.f,
                                  1.4f},
                          rgba(0xffffff, gripA));
             }
@@ -3470,7 +3471,9 @@ void App::draw(Renderer& r) {
         }
     }
     drawSidebarContent(r, 2);
-    if (expandedAnim_ <= 0.004f) drawSidebarPins(r);
+    // Pins stay under the sliding player and are covered naturally; hiding them
+    // as soon as the animation starts made them vanish before the panel rose.
+    drawSidebarPins(r);
     drawWaveSearch(r);
     if (screen_ != SCR_WAVE) drawMiniPlayer(r);
     drawUpdateButton(r);
